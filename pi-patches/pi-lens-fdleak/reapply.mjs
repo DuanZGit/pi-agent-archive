@@ -13,6 +13,9 @@
  *   --check  只报告状态，不写文件
  */
 import { spawnSync } from "node:child_process";
+
+// 补丁目录已归档到 ~/projects/pi-agent-archive/pi-patches，media store 跟着脚本自己走
+const MEDIA_STORE = new URL("./session-media-store.mjs", import.meta.url).pathname;
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -209,21 +212,25 @@ const PATCHES = [
       ],
     ],
   },
-  {
-    // 2026-12-20: 旧会话截图落盘后，block.data 为空 + block.mediaFile 指向磁盘文件；
-    // tool-result-image 路由在 data 为空时读文件转 base64。锚点随构建变，未命中就跳过。
-    name: "pi-web .next tool-result-image/route.js",
-    path: "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/.next/server/app/api/sessions/[id]/entries/[entryId]/tool-result-image/route.js",
-    marker: "__pifs",
-    variants: [
-      [
+  // 2026-12-20: 旧会话截图落盘后，block.data 为空 + block.mediaFile 指向磁盘文件；
+  // tool-result-image 路由在 data 为空时读文件转 base64。锚点随构建变，未命中就跳过。
+  // 2026-12-24: pi-web 0.24.1 重写了该路由（history-image-response.ts），
+  // 只认 source.data 不认 mediaFile，锚点同步到新构建的压缩代码。
+  // 两条路由共用同一份压缩模块（同 module id），Next 的模块注册表会先加载到
+  // 未打补丁的那份（user-image），所以两边都要打。
+  ...["tool-result-image", "user-image"].map((routeName) => ({
+      name: `pi-web .next ${routeName}/route.js`,
+      path: `/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/.next/server/app/api/sessions/[id]/entries/[entryId]/${routeName}/route.js`,
+      marker: "__pifs",
+      variants: [
         [
-          `if(!i)return e.NextResponse.json({error:"Tool result image not found"},{status:404});`,
-          `if(i&&""===i.data&&l&&"string"==typeof l.mediaFile){try{let __pifs=require("node:fs");if(__pifs.existsSync(l.mediaFile)){let __pibuf=__pifs.readFileSync(l.mediaFile);if(__pibuf.length>0)i={data:__pibuf.toString("base64"),mime:i.mime}}}catch(__pierr){}}if(!i)return e.NextResponse.json({error:"Tool result image not found"},{status:404});`,
+          [
+            `let j=(l=i.message.content[k],(0,h.u)(l)&&"image"===l.type?"string"==typeof l.data&&"string"==typeof l.mimeType?{data:l.data,mime:l.mimeType}:(0,h.u)(l.source)&&"base64"===l.source.type&&"string"==typeof l.source.data&&"string"==typeof l.source.media_type?{data:l.source.data,mime:l.source.media_type}:null:null);if(!j)return e.NextResponse.json({error:"Message image not found"},{status:404});`,
+            `let j=(l=i.message.content[k],(0,h.u)(l)&&"image"===l.type?"string"==typeof l.data&&"string"==typeof l.mimeType?{data:l.data,mime:l.mimeType}:(0,h.u)(l.source)&&"base64"===l.source.type&&"string"==typeof l.source.data&&"string"==typeof l.source.media_type?{data:l.source.data,mime:l.source.media_type}:null:null);if((!j||""===j.data)&&(0,h.u)(l)&&"string"==typeof l.mediaFile){try{let __pifs=require("node:fs");if(__pifs.existsSync(l.mediaFile)){let __pibuf=__pifs.readFileSync(l.mediaFile);if(__pibuf.length>0)j={data:__pibuf.toString("base64"),mime:j&&j.mime||l.mimeType}}}catch(__pierr){}}if(!j)return e.NextResponse.json({error:"Message image not found"},{status:404});`,
+          ],
         ],
       ],
-    ],
-  },
+    })),
   {
     // 2026-12-20: 旧会话图片已抽到 session-media，JSONL 只保留 data="" + mediaFile。
     // 会话状态保持轻量；只有 convertToLlm() 送模型时才按需恢复 image.data，避免重开会话即把全部图片读回内存。
@@ -290,7 +297,7 @@ export function convertToLlm(messages) {`,
       [
         [
           `import { readFileSync } from "node:fs";`,
-          `import { readFileSync } from "node:fs";\nimport { externalizeToolResultImages } from "/home/duanz/.pi/agent/patches/pi-lens-fdleak/session-media-store.mjs";`,
+          `import { readFileSync } from "node:fs";\nimport { externalizeToolResultImages } from "${MEDIA_STORE}";`,
         ],
         [
           `        });\n        if (!hookResult && normalizedContent === content) {`,

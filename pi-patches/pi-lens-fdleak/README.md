@@ -90,6 +90,30 @@ journal 里反复出现：
 
 ---
 
+# 第三处补丁：旧会话截图 mediaFile 回退（tool-result-image / user-image 路由）
+
+## 症状
+2026-12-20 起旧会话里的图片被抽到 session-media，JSONL 只留 `data: ""` + `mediaFile`。
+pi-web 0.24.1 重写路由（`lib/history-image-response.ts`）后只认 `source.data`，
+旧会话里 2686 处 `mediaFile` 截图请求返回 `413 Invalid or oversized image data`。
+
+## 改动
+在 `decodeBoundedBase64` 之前，若 `data` 为空且 block 带 `mediaFile`，从磁盘读文件转 base64。
+补丁同时打在 `.next/server/app/api/sessions/[id]/entries/[entryId]/` 下的
+`tool-result-image/route.js` 和 `user-image/route.js` 两份：
+两条路由编译出同一 module id 的压缩模块，Next 的模块注册表会先加载到其中一份，
+只打一份可能不生效。
+
+## 验证
+- 重启后请求旧会话截图 `tool-result-image?blockIndex=1` → 200 image/jpeg 17872 字节（旧目录 mediaFile）。
+- blob 格式 mediaFile（`session-media/blobs/sha256/...`）→ 200 image/png 190333 字节。
+- `node --check` 两份 route.js 通过；`reapply.mjs --check` 两条都显示已在位。
+
+## 备份
+`reapply.mjs.bak-route-anchor-20261224`
+
+---
+
 # 自动重打补丁
 
 `pi update` 或重装会覆盖以上四处补丁。
