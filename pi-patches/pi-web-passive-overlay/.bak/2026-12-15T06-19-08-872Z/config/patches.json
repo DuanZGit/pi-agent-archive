@@ -1,0 +1,153 @@
+{
+  "patches": [
+    {
+      "file": "/home/duanz/.pi/agent/npm/node_modules/pi-lens/dist/index.js",
+      "old": "Toggle pi-lens on/off for the current session. Usage: /lens-toggle",
+      "new": "开关本会话的 pi-lens。用法：/lens-toggle"
+    },
+    {
+      "file": "/home/duanz/.pi/agent/npm/node_modules/pi-lens/dist/index.js",
+      "old": "Toggle automatic context injection on/off for the current session (tools/LSP/read-guard/formatting stay active). Usage: /lens-context-toggle",
+      "new": "开关本会话的自动上下文注入（工具/LSP/读前守卫/格式化仍生效）。用法：/lens-context-toggle"
+    },
+    {
+      "file": "/home/duanz/.pi/agent/npm/node_modules/pi-lens/dist/index.js",
+      "old": "Show or hide the pi-lens diagnostics widget. Usage: /lens-widget-toggle",
+      "new": "显示或隐藏编辑器下方的 pi-lens 诊断面板。用法：/lens-widget-toggle"
+    },
+    {
+      "file": "/home/duanz/.pi/agent/npm/node_modules/pi-lens/dist/index.js",
+      "old": "Show Technical Debt Index (TDI) and project health trend. Usage: /lens-tdi",
+      "new": "查看技术债指数（TDI）与项目健康趋势。用法：/lens-tdi"
+    },
+    {
+      "file": "/home/duanz/.pi/agent/npm/node_modules/pi-lens/dist/index.js",
+      "old": "Render the review graph as a self-contained interactive HTML project map (pan/zoom/hover/click) and write it to disk. Usage: /lens-map",
+      "new": "把 review 图渲染成可交互的 HTML 项目地图（拖动/缩放/悬停/点击）并写盘。用法：/lens-map"
+    },
+    {
+      "file": "/home/duanz/.pi/agent/npm/node_modules/pi-lens/dist/index.js",
+      "old": "Show pi-lens runtime health: pipeline crashes, slow runners, and last dispatch latency. Usage: /lens-health",
+      "new": "查看 pi-lens 运行健康：流水线崩溃、慢 runner、最近一次调度延迟。用法：/lens-health"
+    },
+    {
+      "file": "/home/duanz/.pi/agent/npm/node_modules/pi-lens/dist/index.js",
+      "old": "Show the slowest latency-log phases by p50 and p99 for the current process session and machine-wide active log window. Usage: /lens-perf",
+      "new": "按 p50/p99 查看最慢的延迟日志阶段（本进程 + 全机活跃窗口）。用法：/lens-perf"
+    },
+    {
+      "file": "/home/duanz/.pi/agent/npm/node_modules/pi-lens/dist/index.js",
+      "old": "Show pi-lens tool installation status: globally installed, auto-installed, or npx fallback. Usage: /lens-tools",
+      "new": "查看 pi-lens 工具安装状态：全局安装 / 自动安装 / npx 兜底。用法：/lens-tools"
+    },
+    {
+      "file": "/home/duanz/.pi/agent/npm/node_modules/pi-lens/dist/index.js",
+      "old": "Allow one edit to a file without a prior read. Usage: /lens-allow-edit <path>",
+      "new": "允许对某个文件免读直接改一次。用法：/lens-allow-edit <路径>"
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/public/sw.js",
+      "old": "  if (request.mode === \"navigate\") {\n    event.respondWith(fetchWithTimeout(request, NAVIGATION_TIMEOUT_MS).catch(async () => {\n        const fallback = await caches.match(OFFLINE_URL);\n        return fallback ?? Response.error();\n      }),);\n    return;\n  }",
+      "new": "  if (request.mode === \"navigate\") {\n    // 中文化：HTML 每次都走网络（no-cache），在这里注入脚本；改词表刷新一次就生效\n    event.respondWith(injectZhIntoHtml(request, event));\n    return;\n  }"
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/public/sw.js",
+      "old": "async function cacheFirst(request, event) {",
+      "new": "// 中文化脚本源码：apply.py 把 cn-assets/pi-web-zh.js 注入这两个标记之间\nconst ZH_CODE = /* @zh-code-start */\"\"/* @zh-code-end */;\nconst LIVE_CODE = /* @live-code-start */\"\"/* @live-code-end */;\n\nasync function injectZhIntoHtml(request, event) {\n  let response;\n  try {\n    // 必须绕过 HTTP 缓存：原 request 带 If-None-Match 时服务器回 304，\n    // 而 304 不能当导航响应交给浏览器，结果就是整页 ERR_FAILED。\n    response = await fetchWithTimeout(new Request(request, { cache: \"reload\" }), NAVIGATION_TIMEOUT_MS);\n  } catch {\n    const fallback = await caches.match(OFFLINE_URL);\n    return fallback ?? Response.error();\n  }\n  if (response && response.status === 304) {\n    try {\n      response = await fetchWithTimeout(new Request(request, { cache: \"reload\" }), NAVIGATION_TIMEOUT_MS);\n    } catch {}\n  }\n  if (!response || !response.ok) return response;\n  const ctype = response.headers.get(\"content-type\") || \"\";\n  if (!ctype.includes(\"text/html\")) return response;\n  let body;\n  try {\n    // 用 clone 读：下面判重命中时要原样返回 response，正文不能被提前消费\n    body = await response.clone().text();\n  } catch {\n    return response;\n  }\n  let tag = \"\";\n  if (body.indexOf(\"__piWebZh\") === -1) tag += \"<script>\" + ZH_CODE + \"</script>\";\n  if (body.indexOf(\"__piWebLive\") === -1) tag += \"<script>\" + LIVE_CODE + \"</script>\";\n  if (!tag) return response;\n  const headers = new Headers(response.headers);\n  headers.delete(\"content-length\");\n  headers.delete(\"content-encoding\");\n  const injected = body.includes(\"</head>\")\n    ? body.replace(\"</head>\", tag + \"</head>\")\n    : tag + body;\n  return new Response(injected, {\n    status: response.status,\n    statusText: response.statusText,\n    headers,\n  });\n}\n\nasync function cacheFirst(request, event) {",
+      "marker": "async function injectZhIntoHtml(request, event) {"
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/public/sw.js",
+      "marker": "__piWebUsage",
+      "old": "  if (body.indexOf(\"__piWebZh\") !== -1) return response;\n  const headers = new Headers(response.headers);\n  headers.delete(\"content-length\");\n  headers.delete(\"content-encoding\");\n  const tag = \"<script>\" + ZH_CODE + \"</script>\" + \"<script>\" + LIVE_CODE + \"</script>\";",
+      "new": "  let tag = \"\";\n  if (body.indexOf(\"__piWebZh\") === -1) tag += \"<script>\" + ZH_CODE + \"</script>\";\n  if (body.indexOf(\"__piWebLive\") === -1) tag += \"<script>\" + LIVE_CODE + \"</script>\";\n  if (!tag) return response;\n  const headers = new Headers(response.headers);\n  headers.delete(\"content-length\");\n  headers.delete(\"content-encoding\");"
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/.next/server/app/index.html",
+      "old": "</head>",
+      "new": "<script>{ZH_CODE}</script><script>{LIVE_CODE}</script></head>",
+      "marker": "__piWebLive",
+      "why": "0.18 启动时会用 app/index.html 重建 route-cache，所以中文化+思考条+用量面板必须内联进这个模板本身，否则重启即丢失",
+      "sources": {
+        "{ZH_CODE}": "~/.pi/agent/cn-assets/pi-web-zh.js",
+        "{LIVE_CODE}": "~/.pi/agent/cn-assets/d-live.js"
+      }
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/public/sw.js",
+      "old": "async function cacheFirst(request, event) {",
+      "new": "const CONTENT_PATCH = 5;\n// 只给本地补丁改过、但文件名没变的产物换缓存键；其余静态资源照常命中缓存。\nconst PATCHED_ASSET_PATTERNS = [/^\\/_next\\/static\\/chunks\\/app\\/page-[^\\/]+\\.js$/];\nfunction bustStatic(request) {\n  const url = new URL(request.url);\n  if (!PATCHED_ASSET_PATTERNS.some((re) => re.test(url.pathname))) return request;\n  url.searchParams.set(\"_cn\", String(CONTENT_PATCH));\n  return new Request(url.href, { cache: \"reload\", credentials: \"same-origin\" });\n}\n\nasync function cacheFirst(request, event) {",
+      "marker": "function bustStatic(request) {"
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/public/sw.js",
+      "old": "    event.respondWith(cacheFirst(request, event));",
+      "new": "    event.respondWith(cacheFirst(bustStatic(request), event));"
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/.next/server/chunks/6429.js",
+      "old": "onAgentRunComplete:(a,b)=>{(0,o.lB)(a,b).catch(",
+      "new": "onAgentRunComplete:(a,b,c)=>{(0,o.lB)(a,b,c).catch("
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/.next/server/chunks/6429.js",
+      "old": "this.onAgentRunComplete?.(this.sessionId,this.inner.sessionManager.getSessionName())",
+      "new": "this.onAgentRunComplete?.(this.sessionId,this.inner.sessionManager.getSessionName(),this.cwd)"
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/.next/server/chunks/2243.js",
+      "old": "async function s(a,b){let c=await p();await c.notifySessionComplete(a,b)}",
+      "new": "async function s(a,b,d){let c=await p();await c.notifySessionComplete(a,b,d)}"
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/.next/server/chunks/2243.js",
+      "old": "async notifySessionComplete(b,e){if(0===c.subscriptions.length)return;let f=a=>({title:e??o(a,\"sessionComplete\"),body:o(a,\"taskFinished\"),url:",
+      "new": "async notifySessionComplete(b,e,d){if(0===c.subscriptions.length)return;let f=a=>({title:(d&&d.split(\"/\").filter(Boolean).pop())||o(a,\"sessionComplete\"),body:e||o(a,\"taskFinished\"),url:"
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/.next/static/chunks/app/page-*.js",
+      "old": "title:Z?.name??M(\"i18n.sessionComplete\"),body:M(\"i18n.taskFinished\")",
+      "new": "title:(Z?.cwd?Z.cwd.split(\"/\").filter(Boolean).pop():\"\")||M(\"i18n.sessionComplete\"),body:(Z?.name||(Z?.firstMessage||\"\").replace(/\\s+/g,\" \").slice(0,80))||M(\"i18n.taskFinished\")"
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/.next/server/app/api/sessions/*/entries/*/thinking/route.js",
+      "old": "return e.NextResponse.json({thinking:g.thinking})",
+      "new": "let j=\"string\"==typeof g.thinkingOriginal&&g.thinkingOriginal?g.thinkingOriginal:(()=>{try{let a=process.getBuiltinModule(\"node:fs\"),b=process.getBuiltinModule(\"node:os\"),c=process.getBuiltinModule(\"node:path\"),d=process.getBuiltinModule(\"node:crypto\"),e=c.join(b.homedir(),\".pi\",\"agent\",\"thinking-zh-cache.jsonl\");if(!a.existsSync(e))return;let f=a.statSync(e),h=globalThis.__piThinkingZhCache;if(!h||h.path!==e||h.size!==f.size||h.mtimeMs!==f.mtimeMs){let b=new Map;for(let c of a.readFileSync(e,\"utf8\").split(\"\\n\")){if(!c.trim())continue;try{let a=JSON.parse(c);\"string\"==typeof a.h&&\"string\"==typeof a.o&&b.set(a.h,a.o)}catch{}}h={path:e,size:f.size,mtimeMs:f.mtimeMs,map:b},globalThis.__piThinkingZhCache=h}return h.map.get(d.createHash(\"sha1\").update(g.thinking).digest(\"hex\"))}catch{return}})();return e.NextResponse.json(j&&j!==g.thinking?{thinking:g.thinking,thinkingOriginal:j}:{thinking:g.thinking})",
+      "why": "按当前运行用户的 ~/.pi/agent/thinking-zh-cache.jsonl 或块内 thinkingOriginal 返回思考原文，隔离多用户数据"
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/.next/server/chunks/402.js",
+      "old": "content:f.map(a=>\"thinking\"===a.type&&\"\"!==a.thinking.trim()?{...a,thinking:(0,k.de)(a.thinking),deferred:!0}:a)",
+      "new": "content:f.map(a=>{if(\"thinking\"!==a.type||\"\"===a.thinking.trim())return a;let{thinkingOriginal:t,...n}=a;return{...n,thinking:(0,k.de)(a.thinking),deferred:!0,...t?{hasOriginal:!0}:{}}})",
+      "why": "会话初始投影时剥离大体积 thinkingOriginal，保留 hasOriginal 标记并沿用按需加载"
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/.next/static/chunks/app/page-*.js",
+      "old": "function ca(e){let t,{block:n,duration:r,sessionId:l,entryId:o,blockIndex:a}=e,{t:c}=(0,ns.s)(),[d,u]=(0,s.useState)(ak),[p,h]=(0,s.useState)(null),[f,m]=(0,s.useState)(!1),[g,x]=(0,s.useState)(null),v=`${l}:${o}:${a}`,[b,y]=(0,s.useState)(v);b!==v&&(y(v),h(null),m(!1),x(null));let w=(0,s.useRef)(c);w.current=c;let k=(t=si(n.thinking.trimStart().slice(0,4e3)).trimStart(),t.match(/^[^\\r\\n]{0,240}/u)?.[0].trimEnd()??\"\");return(0,s.useEffect)(()=>{let e=()=>u(ak());return window.addEventListener(aw,e),()=>window.removeEventListener(aw,e)},[]),(0,s.useEffect)(()=>{if(!d||!n.deferred||null!==p)return;if(!l||!o)return void x(w.current(\"i18n.thinkingUnavailable\"));let e=!1;return m(!0),x(null),(function(e,t,n){let r=`${e}:${t}:${n}`,i=a8.get(r);if(i)return a8.delete(r),a8.set(r,i),i;let s=fetch(`/api/sessions/${encodeURIComponent(e)}/entries/${encodeURIComponent(t)}/thinking?blockIndex=${n}`).then(async e=>{if(!e.ok)throw Error(`HTTP ${e.status}`);let t=await e.json();if(\"string\"!=typeof t.thinking)throw Error(\"Invalid thinking response\");return t.thinking}).catch(e=>{throw a8.delete(r),e});if(a8.set(r,s),a8.size>100){let e=a8.keys().next().value;e&&a8.delete(e)}return s})(l,o,a).then(t=>{e||(h(t),m(!1))}).catch(t=>{e||(x(th(t)),m(!1))}),()=>{e=!0}},[d,n.deferred,p,l,o,a]),(0,i.jsxs)(\"div\",{style:{display:\"flex\",alignItems:\"flex-start\",gap:6,minWidth:0,border:\"1px solid var(--border)\",borderRadius:7,padding:\"6px 10px\",background:\"var(--bg)\",fontFamily:\"var(--font-mono)\",fontSize:\"calc(11px + var(--chat-font-size-offset, 0px))\",lineHeight:1.5},children:[(0,i.jsxs)(\"button\",{type:\"button\",\"aria-expanded\":d,\"aria-label\":`${c(\"i18n.thinking\")}${k?`: ${k}`:\"\"}`,title:c(\"i18n.thinking\"),onClick:()=>u(e=>!e),style:{display:\"inline-flex\",alignItems:\"center\",gap:6,width:d?14:\"100%\",flexShrink:+!d,minWidth:0,minHeight:\"1.5em\",padding:0,background:\"transparent\",border:\"none\",color:\"var(--text-muted)\",cursor:\"pointer\",font:\"inherit\",textAlign:\"left\"},children:[(0,i.jsx)(at,{active:d}),!d&&(0,i.jsx)(\"span\",{style:{minWidth:0,overflow:\"hidden\",textOverflow:\"ellipsis\",whiteSpace:\"nowrap\"},children:k?(0,i.jsx)(s9.oz,{allowedElements:[],unwrapDisallowed:!0,skipHtml:!0,children:k}):\"...\"})]}),d&&(0,i.jsx)(\"div\",{style:{flex:1,minWidth:0,color:g?\"var(--danger)\":\"var(--text-muted)\",whiteSpace:\"pre-wrap\",overflowWrap:\"anywhere\"},children:f?c(\"i18n.loadingThinking\"):g??(0,i.jsx)(co,{text:(n.deferred?p:n.thinking)??\"\"})}),void 0!==r&&(0,i.jsxs)(\"span\",{style:{flexShrink:0,color:\"var(--text-dim)\",fontVariantNumeric:\"tabular-nums\"},children:[r,\"s\"]})]})}",
+      "new": "function ca(e){let t,{block:n,duration:r,sessionId:l,entryId:o,blockIndex:a}=e,{t:c}=(0,ns.s)(),[d,u]=(0,s.useState)(ak),[p,h]=(0,s.useState)(null),[f,m]=(0,s.useState)(!1),[g,x]=(0,s.useState)(null),[O,S]=(0,s.useState)(!1),v=`${l}:${o}:${a}`,[b,y]=(0,s.useState)(v);b!==v&&(y(v),h(null),m(!1),x(null),S(!1));let w=(0,s.useRef)(c);w.current=c;let k=(t=si(n.thinking.trimStart().slice(0,4e3)).trimStart(),t.match(/^[^\\r\\n]{0,240}/u)?.[0].trimEnd()??\"\");(0,s.useEffect)(()=>{let e=()=>u(ak());return window.addEventListener(aw,e),()=>window.removeEventListener(aw,e)},[]);(0,s.useEffect)(()=>{if(!d||!(n.deferred||n.hasOriginal)||null!==p)return;if(!l||!o)return void x(w.current(\"i18n.thinkingUnavailable\"));let e=!1;return m(!0),x(null),(function(e,t,n){let r=`${e}:${t}:${n}`,i=a8.get(r);if(i)return a8.delete(r),a8.set(r,i),i;let s=fetch(`/api/sessions/${encodeURIComponent(e)}/entries/${encodeURIComponent(t)}/thinking?blockIndex=${n}`).then(async e=>{if(!e.ok)throw Error(`HTTP ${e.status}`);let t=await e.json();if(\"string\"!=typeof t.thinking)throw Error(\"Invalid thinking response\");return{thinking:t.thinking,thinkingOriginal:\"string\"==typeof t.thinkingOriginal&&t.thinkingOriginal?t.thinkingOriginal:null}}).catch(e=>{throw a8.delete(r),e});if(a8.set(r,s),a8.size>100){let e=a8.keys().next().value;e&&a8.delete(e)}return s})(l,o,a).then(t=>{e||(h(t),m(!1))}).catch(t=>{e||(x(th(t)),m(!1))}),()=>{e=!0}},[d,n.deferred,n.hasOriginal,p,l,o,a]);let T=(p?.thinking??n.thinking)??\"\",Xo=p?.thinkingOriginal??n.thinkingOriginal,R=\"string\"==typeof Xo&&Xo?Xo:null,H=!!R&&R!==T,M=O&&H?R:T;return(0,i.jsxs)(\"div\",{style:{display:\"flex\",alignItems:\"flex-start\",gap:6,minWidth:0,border:\"1px solid var(--border)\",borderRadius:7,padding:\"6px 10px\",background:\"var(--bg)\",fontFamily:\"var(--font-mono)\",fontSize:\"calc(11px + var(--chat-font-size-offset, 0px))\",lineHeight:1.5},children:[(0,i.jsxs)(\"button\",{type:\"button\",\"aria-expanded\":d,\"aria-label\":`${c(\"i18n.thinking\")}${k?`: ${k}`:\"\"}`,title:c(\"i18n.thinking\"),onClick:()=>u(e=>!e),style:{display:\"inline-flex\",alignItems:\"center\",gap:6,width:d?14:\"100%\",flexShrink:+!d,minWidth:0,minHeight:\"1.5em\",padding:0,background:\"transparent\",border:\"none\",color:\"var(--text-muted)\",cursor:\"pointer\",font:\"inherit\",textAlign:\"left\"},children:[(0,i.jsx)(at,{active:d}),!d&&(0,i.jsx)(\"span\",{style:{minWidth:0,overflow:\"hidden\",textOverflow:\"ellipsis\",whiteSpace:\"nowrap\"},children:k?(0,i.jsx)(s9.oz,{allowedElements:[],unwrapDisallowed:!0,skipHtml:!0,children:k}):\"...\"})]}),d&&(0,i.jsx)(\"div\",{style:{flex:1,minWidth:0,color:g?\"var(--danger)\":\"var(--text-muted)\",whiteSpace:\"pre-wrap\",overflowWrap:\"anywhere\"},children:f?c(\"i18n.loadingThinking\"):g??(0,i.jsx)(co,{text:M})}),d&&!f&&!g&&H&&(0,i.jsx)(\"button\",{type:\"button\",\"aria-pressed\":O,title:O?\"切换回中文译文\":\"查看思考原文\",onClick:e=>{e.stopPropagation(),S(e=>!e)},style:{flexShrink:0,alignSelf:\"flex-start\",padding:\"0 6px\",minHeight:\"1.5em\",border:\"1px solid \"+(O?\"var(--accent)\":\"var(--border)\"),borderRadius:4,background:O?\"color-mix(in srgb, var(--accent) 14%, transparent)\":\"transparent\",color:O?\"var(--accent)\":\"var(--text-dim)\",cursor:\"pointer\",font:\"inherit\",fontSize:\"10px\",lineHeight:1.4,whiteSpace:\"nowrap\"},children:O?\"译文\":\"原文\"}),void 0!==r&&(0,i.jsxs)(\"span\",{style:{flexShrink:0,color:\"var(--text-dim)\",fontVariantNumeric:\"tabular-nums\"},children:[r,\"s\"]})]})}",
+      "why": "展开 thinking 块后显示可点击的 原文 / 译文 切换按钮"
+    }
+  ],
+  "inline": [
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/public/sw.js",
+      "source": "~/.pi/agent/cn-assets/pi-web-zh.js",
+      "start": "/* @zh-code-start */",
+      "end": "/* @zh-code-end */",
+      "note": "pi-web 中文化脚本源码，注入 sw.js 的两个标记之间"
+    },
+    {
+      "file": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/public/sw.js",
+      "source": "~/.pi/agent/cn-assets/d-live.js",
+      "start": "/* @live-code-start */",
+      "end": "/* @live-code-end */",
+      "note": "pi-web 内心独白浮层条前端脚本，注入 sw.js 的两个标记之间"
+    }
+  ],
+  "copies": [
+    {
+      "source": "~/.pi/agent/cn-assets/pi-web-zh.js",
+      "target": "/home/duanz/.npm-global/lib/node_modules/@agegr/pi-web/public/pi-web-zh.js"
+    }
+  ]
+}

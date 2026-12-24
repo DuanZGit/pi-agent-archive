@@ -1,0 +1,20 @@
+--- /home/duanz/.pi/agent/npm/node_modules/pi-lens/dist/index.js.bak-fdleak-20261209-150311	2026-11-30 23:26:29.902554445 +0800
++++ /home/duanz/.pi/agent/npm/node_modules/pi-lens/dist/index.js	2026-12-09 18:35:04.497431529 +0800
+@@ -11681,6 +11681,7 @@
+         again = true;
+         hst = {};
+       }
++      const fdIsFresh = hst.fd === void 0;
+       open(path239.join("/proc", "" + pid, "stat"), hst, function(err, fd) {
+         if (err) {
+           if (err.code === "ENOENT") {
+@@ -11693,6 +11694,9 @@
+         }
+         readUntilEnd(fd, function(err2, buffer) {
+           if (err2) {
++            if (fdIsFresh) {
++              try { fs153.close(fd, noop2) } catch (e) {}
++            }
+             return done(err2);
+           }
+           let infos = buffer.toString("utf8");

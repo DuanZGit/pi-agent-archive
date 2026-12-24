@@ -1,0 +1,20 @@
+--- /home/duanz/.pi/agent/npm/node_modules/pi-lens/dist/chunk-ORZ3NNEW.js.bak-fdleak-20261209-150311	2026-11-30 23:25:32.740713295 +0800
++++ /home/duanz/.pi/agent/npm/node_modules/pi-lens/dist/chunk-ORZ3NNEW.js	2026-12-09 18:35:04.514431326 +0800
+@@ -472,6 +472,7 @@
+         again = true;
+         hst = {};
+       }
++      const fdIsFresh = hst.fd === void 0;
+       open(path14.join("/proc", "" + pid, "stat"), hst, function(err, fd) {
+         if (err) {
+           if (err.code === "ENOENT") {
+@@ -484,6 +485,9 @@
+         }
+         readUntilEnd(fd, function(err2, buffer) {
+           if (err2) {
++            if (fdIsFresh) {
++              try { fs10.close(fd, noop) } catch (e) {}
++            }
+             return done(err2);
+           }
+           let infos = buffer.toString("utf8");

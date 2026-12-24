@@ -1,0 +1,9 @@
+{
+  "name": "deepai-code-usage",
+  "version": "0.0.1",
+  "description": "DeepAI Code 的积分套餐窗口：读本机网关 /v1/theos，把 250 积分/天 交给 magpie 的 Usage 页",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": { ".": "./index.mjs" },
+  "license": "MIT"
+}

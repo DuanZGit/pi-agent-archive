@@ -1,0 +1,3221 @@
+<!DOCTYPE html><html lang="en" translate="no" class="__variable_9e44ca notranslate"><head><meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"/><link rel="preload" href="/_next/static/media/7deddc85b7ffd1dc-s.p.woff2" as="font" crossorigin="" type="font/woff2"/><link rel="preload" href="/_next/static/media/ec14413c594b3356-s.p.woff2" as="font" crossorigin="" type="font/woff2"/><link rel="stylesheet" href="/_next/static/css/9bcd6051db4f8890.css" data-precedence="next"/><link rel="stylesheet" href="/_next/static/css/5511e314370f37cb.css" data-precedence="next"/><link rel="stylesheet" href="/_next/static/css/21a43f2d5c6bd341.css" data-precedence="next"/><link rel="stylesheet" href="/_next/static/css/d223f9aec52c97c7.css" data-precedence="next"/><link rel="stylesheet" href="/_next/static/css/1fd11ea3f046329a.css" data-precedence="next"/><link rel="preload" as="script" fetchPriority="low" href="/_next/static/chunks/webpack-beb9a650139c99e4.js"/><script src="/_next/static/chunks/4bd1b696-592e908d1f592e43.js" async=""></script><script src="/_next/static/chunks/3794-6e82712bcf66c109.js" async=""></script><script src="/_next/static/chunks/main-app-a98576891fdd8f60.js" async=""></script><script src="/_next/static/chunks/app/layout-265da432a094b174.js" async=""></script><script src="/_next/static/chunks/d3ac728e-412e32a8ba3384f7.js" async=""></script><script src="/_next/static/chunks/5772-074938527639079a.js" async=""></script><script src="/_next/static/chunks/9316-524f9607f2fd75b6.js" async=""></script><script src="/_next/static/chunks/356-1dba04d6a95e117f.js" async=""></script><script src="/_next/static/chunks/app/page-777e726a1a27302a.js" async=""></script><meta name="next-size-adjust" content=""/><link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"/><meta name="google" content="notranslate"/><meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"/><meta name="theme-color" content="#1a1a1a" media="(prefers-color-scheme: dark)"/><title>Pi Web</title><meta name="description" content="Pi Web interface for the pi coding agent"/><meta name="application-name" content="Pi Web"/><meta name="format-detection" content="telephone=no"/><meta name="mobile-web-app-capable" content="yes"/><meta name="apple-mobile-web-app-title" content="Pi Web"/><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/><link rel="icon" href="/favicon.ico?c16c14206ecd3374" type="image/x-icon" sizes="512x512"/><link rel="icon" href="/icons/icon-192.png" sizes="192x192" type="image/png"/><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180" type="image/png"/><script>(function(){var t="auto";try{var s=localStorage.getItem("pi-theme");if(["auto","light","mist","lilac","sand","rose","dark","pine","dusk","ember","slate","contrast-light","contrast-dark","zenburn"].includes(s))t=s}catch(e){}if(t==="auto")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";var r=document.documentElement;r.dataset.theme=t;r.classList.toggle("dark",["dark","pine","dusk","ember","slate","contrast-dark","zenburn"].includes(t))})();</script><script src="/_next/static/chunks/polyfills-42372ed130431b0a.js" noModule=""></script><script>/* @pi-web-usage-html-start *//* pi-web-usage —— Pi-Web 顶栏全量用量胶囊 & 主题自适应可视化面板
+ *
+ * 聚合数据源：
+ *   1. /pi-web-usage-data.json  (AGY 订阅配额 + Magpie 网关今日/7日统计与渠道额度)
+ *   2. /api/sessions & /api/sessions/stats (Pi-Web 会话与近 7 天全站用量)
+ *   3. 顶栏原生 Session info 按钮 title (当前会话实时流式 Token / 花费 / 上下文占比)
+ *
+ * 样式完全基于 pi-web 原生 CSS 变量 (--bg / --bg-panel / --border / --text / --accent 等)，
+ * 自动适配全部 12 套浅色/深色主题。
+ */
+(function () {
+  "use strict";
+  if (window.__piWebUsage) return;
+  window.__piWebUsage = true;
+
+  var PREFS_KEY = "piWebUsage:prefs:v1";
+  var DATA_URL = "/pi-web-usage-data.json";
+  var POLL_MS = 30000;
+  var PI_CACHE_MS = 30000;
+  var DAYS_WINDOW = 7;
+
+  var DEFAULT_PREFS = {
+    pos: "right",          // "left" | "center" | "right"
+    compact: false,        // false | true
+    showAgy: true,
+    showPi: true,
+    showMagpie: true,
+    hideNativeStats: false,
+    tab: "overview",       // "overview" | "agy" | "pi" | "magpie"
+    magpieFilter: "active",// "active" | "alert" | "all"
+    showSettings: false
+  };
+
+  function loadPrefs() {
+    try {
+      var raw = localStorage.getItem(PREFS_KEY);
+      if (!raw) return Object.assign({}, DEFAULT_PREFS);
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return Object.assign({}, DEFAULT_PREFS);
+      var out = Object.assign({}, DEFAULT_PREFS, parsed);
+      if (out.pos !== "left" && out.pos !== "center" && out.pos !== "right") out.pos = "right";
+      if (["overview", "agy", "pi", "magpie"].indexOf(out.tab) === -1) out.tab = "overview";
+      if (["active", "alert", "all"].indexOf(out.magpieFilter) === -1) out.magpieFilter = "active";
+      return out;
+    } catch (e) {
+      return Object.assign({}, DEFAULT_PREFS);
+    }
+  }
+
+  function savePrefs() {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch (e) {}
+  }
+
+  var prefs = loadPrefs();
+
+  var state = {
+    open: false,
+    loadingSnapshot: false,
+    snapshot: null,
+    snapshotStatus: 0,
+    snapshotError: null,
+    loadingPi: false,
+    piError: null,
+    piFetchedAt: 0,
+    sessions: [],
+    statsMap: {},
+    currentSid: null,
+    liveCurrent: null,
+    lastLiveTitle: "",
+    lastPillHtml: "",
+    lastPopHtml: "",
+    hoverDayIdx: null,
+    hoverPiIdx: null
+  };
+
+  // ── 工具函数 ───────────────────────────────────────────────
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fmtTok(n) {
+    n = Number(n) || 0;
+    if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
+    if (n >= 1e8) return (n / 1e8).toFixed(2) + "亿";
+    if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 1 : 2) + "M";
+    if (n >= 1e4) return (n / 1e3).toFixed(1) + "k";
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
+    return String(Math.round(n));
+  }
+
+  function fmtTokEn(n) {
+    n = Number(n) || 0;
+    if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
+    if (n >= 1e6) return (n / 1e6).toFixed(n >= 100e6 ? 0 : 1) + "M";
+    if (n >= 1e3) return (n / 1e3).toFixed(n >= 100e3 ? 0 : 1) + "k";
+    return String(Math.round(n));
+  }
+
+  function fmtNum(n) {
+    return (Number(n) || 0).toLocaleString("en-US");
+  }
+
+  function fmtCost(c) {
+    c = Number(c) || 0;
+    if (c <= 0) return "$0.00";
+    if (c < 0.01) return "$" + c.toFixed(4);
+    if (c < 1000) return "$" + c.toFixed(2);
+    return "$" + c.toFixed(0);
+  }
+
+  function fmtDuration(ms) {
+    ms = Number(ms) || 0;
+    if (ms <= 0) return "—";
+    var sec = Math.floor(ms / 1000);
+    if (sec < 60) return sec + "s";
+    var min = Math.floor(sec / 60);
+    if (min < 10) return min + "m" + (sec % 60) + "s";
+    if (min < 60) return min + "m";
+    var hr = Math.floor(min / 60);
+    return hr + "h" + (min % 60) + "m";
+  }
+
+  function fmtCountdown(iso, isEpoch) {
+    if (!iso || isEpoch || String(iso).indexOf("1970-01-01") === 0) {
+      return "满额 · 未触发";
+    }
+    var ms = Date.parse(iso);
+    if (!isFinite(ms)) return String(iso);
+    var diff = ms - Date.now();
+    if (diff <= 0) return "即将重置";
+    var mins = Math.floor(diff / 60000);
+    var days = Math.floor(mins / 1440);
+    var hrs = Math.floor((mins % 1440) / 60);
+    var remM = mins % 60;
+    if (days > 0) return days + "天 " + hrs + "小时";
+    if (hrs > 0) return hrs + "小时 " + remM + "分";
+    return remM + "分钟";
+  }
+
+  function fmtCnTime(iso) {
+    if (!iso || String(iso).indexOf("1970-01-01") === 0) return "—";
+    var ms = Date.parse(iso);
+    if (!isFinite(ms)) return String(iso);
+    try {
+      return new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      }).format(new Date(ms));
+    } catch (e) {
+      return new Date(ms).toLocaleString();
+    }
+  }
+
+  function fmtAgeSec(tsSec) {
+    if (!tsSec) return "—";
+    var diff = Math.max(0, Math.round(Date.now() / 1000 - tsSec));
+    if (diff < 5) return "刚刚";
+    if (diff < 60) return diff + "秒前";
+    if (diff < 3600) return Math.floor(diff / 60) + "分钟前";
+    return Math.floor(diff / 3600) + "小时前";
+  }
+
+  function cnDayKey(dateInput) {
+    var d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+    if (!isFinite(d.getTime())) return "";
+    try {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Shanghai",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).format(d);
+    } catch (e) {
+      var shifted = new Date(d.getTime() + 8 * 3600 * 1000);
+      return shifted.toISOString().slice(0, 10);
+    }
+  }
+
+  function recent7DayKeys() {
+    var keys = [];
+    var now = Date.now();
+    for (var i = DAYS_WINDOW - 1; i >= 0; i--) {
+      keys.push(cnDayKey(now - i * 86400000));
+    }
+    return keys;
+  }
+
+  function toneByPct(pct) {
+    if (pct == null || !isFinite(pct)) return "var(--text-dim)";
+    if (pct <= 20) return "var(--pwu-bad)";
+    if (pct <= 50) return "var(--pwu-warn)";
+    return "var(--pwu-ok)";
+  }
+
+  function getSidFromUrl() {
+    try {
+      var sp = new URLSearchParams(location.search);
+      var s = sp.get("session");
+      if (s && /^[0-9a-f-]{8,}$/i.test(s)) return s;
+    } catch (e) {}
+    return null;
+  }
+
+  // ── 注入样式（基于 pi-web CSS 变量） ─────────────────────────
+  function injectStyles() {
+    if (document.getElementById("pwusage-style")) return;
+    var st = document.createElement("style");
+    st.id = "pwusage-style";
+    st.textContent = [
+      ":root {",
+      "  --pwu-ok: #15803d;",
+      "  --pwu-warn: #b45309;",
+      "  --pwu-bad: #b91c1c;",
+      "  --pwu-c1: var(--accent);",
+      "  --pwu-c2: #0284c7;",
+      "  --pwu-c3: #16a34a;",
+      "  --pwu-c4: #d97706;",
+      "  --pwu-card: color-mix(in srgb, var(--bg-panel) 55%, var(--bg));",
+      "  --pwu-track: color-mix(in srgb, var(--border) 60%, transparent);",
+      "  --pwu-shadow: 0 16px 42px rgba(0, 0, 0, 0.14), 0 2px 10px rgba(0, 0, 0, 0.08);",
+      "}",
+      "html.dark, [data-theme='dark'], [data-theme='pine'], [data-theme='slate'], [data-theme='dusk'], [data-theme='ember'], [data-theme='contrast-dark'], [data-theme='zenburn'] {",
+      "  --pwu-ok: #4ade80;",
+      "  --pwu-warn: #fbbf24;",
+      "  --pwu-bad: #f87171;",
+      "  --pwu-c1: var(--accent);",
+      "  --pwu-c2: #38bdf8;",
+      "  --pwu-c3: #4ade80;",
+      "  --pwu-c4: #fbbf24;",
+      "  --pwu-card: color-mix(in srgb, var(--bg) 48%, var(--bg-panel));",
+      "  --pwu-track: color-mix(in srgb, var(--border) 68%, transparent);",
+      "  --pwu-shadow: 0 20px 52px rgba(0, 0, 0, 0.52), 0 0 0 1px color-mix(in srgb, var(--border) 65%, transparent);",
+      "}",
+      "html.pwusage-hide-native [data-pwusage-native-stats='1'] { display: none !important; }",
+      "#pwusage-slot {",
+      "  flex: 1 1 0;",
+      "  min-width: 0;",
+      "  display: flex;",
+      "  align-items: center;",
+      "  height: 100%;",
+      "  padding: 0 6px;",
+      "  overflow: hidden;",
+      "  container-type: inline-size;",
+      "}",
+      "#pwusage-slot.pwu-pos-left { justify-content: flex-start; }",
+      "#pwusage-slot.pwu-pos-center { justify-content: center; }",
+      "#pwusage-slot.pwu-pos-right { justify-content: flex-end; }",
+      "#pwusage-slot.pwu-mobile { flex: 0 0 auto; padding: 0 4px; justify-content: flex-end; container-type: normal; }",
+      "#pwusage-pill {",
+      "  display: inline-flex;",
+      "  align-items: center;",
+      "  gap: 5px;",
+      "  height: 25px;",
+      "  max-width: 100%;",
+      "  padding: 0 7px;",
+      "  border-radius: 6px;",
+      "  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);",
+      "  background: color-mix(in srgb, var(--bg) 72%, var(--bg-panel));",
+      "  color: var(--text-muted);",
+      "  font-family: var(--font-mono);",
+      "  font-size: 11px;",
+      "  line-height: 1;",
+      "  font-variant-numeric: tabular-nums;",
+      "  white-space: nowrap;",
+      "  overflow: hidden;",
+      "  cursor: pointer;",
+      "  transition: background .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease;",
+      "}",
+      "#pwusage-pill:hover {",
+      "  color: var(--text);",
+      "  background: var(--bg-hover);",
+      "  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));",
+      "}",
+      "#pwusage-pill.is-open {",
+      "  color: var(--text);",
+      "  background: var(--bg-selected);",
+      "  border-color: var(--accent);",
+      "  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);",
+      "}",
+      ".pwu-pill-grp { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }",
+      ".pwu-pill-sep { width: 1px; height: 12px; background: var(--border); opacity: .75; flex-shrink: 0; }",
+      ".pwu-pill-lbl { color: var(--text-dim); font-weight: 600; font-size: 10px; }",
+      ".pwu-pill-bar { width: 16px; height: 4px; border-radius: 99px; background: var(--pwu-track); overflow: hidden; display: inline-flex; }",
+      ".pwu-pill-bar > i { display: block; height: 100%; border-radius: 99px; transition: width .25s ease; }",
+      ".pwu-pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--pwu-warn); box-shadow: 0 0 6px var(--pwu-warn); flex-shrink: 0; }",
+      ".pwu-pill-chev { transition: transform .16s ease; opacity: .7; flex-shrink: 0; }",
+      "#pwusage-pill.is-open .pwu-pill-chev { transform: rotate(180deg); opacity: 1; color: var(--accent); }",
+      "@container (max-width: 405px) { .pwu-cq-mag { display: none !important; } }",
+      "@container (max-width: 280px) { .pwu-cq-pi { display: none !important; } }",
+      "@container (max-width: 190px) { .pwu-cq-bar { display: none !important; } }",
+      "@container (max-width: 120px) { .pwu-cq-agy-c { display: none !important; } }",
+      "#pwusage-popover {",
+      "  position: fixed;",
+      "  z-index: 600;",
+      "  width: min(680px, calc(100vw - 16px));",
+      "  max-height: min(80vh, 720px);",
+      "  display: none;",
+      "  flex-direction: column;",
+      "  background: var(--bg-panel);",
+      "  color: var(--text);",
+      "  border: 1px solid var(--border);",
+      "  border-radius: 12px;",
+      "  box-shadow: var(--pwu-shadow);",
+      "  font-family: var(--font-ui);",
+      "  font-size: 12px;",
+      "  overflow: hidden;",
+      "  animation: pwuIn .14s cubic-bezier(.2,0,0,1);",
+      "}",
+      "#pwusage-popover.is-open { display: flex; }",
+      "@keyframes pwuIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }",
+      ".pwu-head {",
+      "  display: flex;",
+      "  align-items: center;",
+      "  gap: 8px;",
+      "  padding: 10px 14px;",
+      "  border-bottom: 1px solid var(--border);",
+      "  background: color-mix(in srgb, var(--bg-panel) 80%, var(--bg));",
+      "  flex-wrap: wrap;",
+      "}",
+      ".pwu-title-wrap { display: flex; align-items: center; gap: 7px; margin-right: 4px; }",
+      ".pwu-title { font-weight: 700; font-size: 13px; color: var(--text); }",
+      ".pwu-age { font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); padding: 2px 6px; border-radius: 99px; background: var(--bg-subtle); border: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }",
+      ".pwu-tabs { display: inline-flex; align-items: center; gap: 2px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 2px; }",
+      ".pwu-tab {",
+      "  border: none; background: transparent; color: var(--text-muted); font-size: 11px; font-weight: 500;",
+      "  padding: 4px 9px; border-radius: 6px; cursor: pointer; transition: all .12s ease; white-space: nowrap;",
+      "}",
+      ".pwu-tab:hover { color: var(--text); background: var(--bg-hover); }",
+      ".pwu-tab.is-active { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }",
+      ".pwu-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }",
+      ".pwu-icon-btn {",
+      "  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;",
+      "  border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--text-muted); cursor: pointer;",
+      "}",
+      ".pwu-icon-btn:hover { color: var(--text); background: var(--bg-hover); border-color: var(--border); }",
+      ".pwu-icon-btn.is-active { color: var(--accent); background: var(--bg-selected); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }",
+      ".pwu-settings {",
+      "  padding: 10px 14px;",
+      "  border-bottom: 1px solid var(--border);",
+      "  background: color-mix(in srgb, var(--bg) 60%, var(--bg-panel));",
+      "  display: flex; flex-direction: column; gap: 8px;",
+      "}",
+      ".pwu-set-row { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }",
+      ".pwu-set-grp { display: inline-flex; align-items: center; gap: 8px; flex-wrap: nowrap; }",
+      ".pwu-set-lbl { font-size: 11px; color: var(--text-muted); font-weight: 500; white-space: nowrap; }",
+      ".pwu-seg { display: inline-flex; gap: 2px; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 7px; padding: 2px; }",
+      ".pwu-seg button { border: none; background: transparent; color: var(--text-muted); font-size: 11px; padding: 3px 8px; border-radius: 5px; cursor: pointer; }",
+      ".pwu-seg button.is-on { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }",
+      ".pwu-chk-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }",
+      ".pwu-chip-btn { border: 1px solid var(--border); background: var(--bg-panel); color: var(--text-muted); font-size: 11px; padding: 3px 8px; border-radius: 99px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }",
+      ".pwu-chip-btn.is-on { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 14%, var(--bg-panel)); }",
+      ".pwu-body { padding: 12px 14px 14px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 10px; }",
+      ".pwu-notice { padding: 8px 10px; border-radius: 8px; font-size: 11px; border: 1px solid color-mix(in srgb, var(--pwu-warn) 45%, var(--border)); background: color-mix(in srgb, var(--pwu-warn) 10%, var(--bg-panel)); color: var(--text); }",
+      ".pwu-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }",
+      ".pwu-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }",
+      "@media (max-width: 600px) { .pwu-grid-2 { grid-template-columns: 1fr; } .pwu-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }",
+      ".pwu-card {",
+      "  background: var(--pwu-card); border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);",
+      "  border-radius: 10px; padding: 10px 12px; min-width: 0;",
+      "}",
+      ".pwu-card-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }",
+      ".pwu-card-title { font-weight: 600; font-size: 12px; color: var(--text); display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+      ".pwu-badge { font-family: var(--font-mono); font-size: 10px; padding: 2px 6px; border-radius: 99px; border: 1px solid var(--border); color: var(--text-muted); background: var(--bg-subtle); white-space: nowrap; }",
+      ".pwu-badge-accent { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }",
+      ".pwu-badge-ok { border-color: color-mix(in srgb, var(--pwu-ok) 45%, var(--border)); color: var(--pwu-ok); background: color-mix(in srgb, var(--pwu-ok) 12%, transparent); }",
+      ".pwu-badge-warn { border-color: color-mix(in srgb, var(--pwu-warn) 45%, var(--border)); color: var(--pwu-warn); background: color-mix(in srgb, var(--pwu-warn) 12%, transparent); }",
+      ".pwu-badge-bad { border-color: color-mix(in srgb, var(--pwu-bad) 45%, var(--border)); color: var(--pwu-bad); background: color-mix(in srgb, var(--pwu-bad) 12%, transparent); }",
+      ".pwu-rings { display: flex; align-items: center; justify-content: space-around; gap: 8px; }",
+      ".pwu-ring-item { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; min-width: 0; }",
+      ".pwu-ring-lbl { font-size: 11px; color: var(--text-muted); font-weight: 500; }",
+      ".pwu-ring-sub { font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); }",
+      ".pwu-kpi { background: var(--pwu-card); border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); border-radius: 8px; padding: 8px 10px; }",
+      ".pwu-kpi-k { font-size: 10px; color: var(--text-dim); }",
+      ".pwu-kpi-v { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 700; color: var(--text); margin-top: 2px; }",
+      ".pwu-kpi-s { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); margin-top: 2px; }",
+      ".pwu-bar-track { height: 6px; border-radius: 99px; background: var(--pwu-track); overflow: hidden; display: flex; width: 100%; }",
+      ".pwu-bar-fill { height: 100%; transition: width .25s ease; }",
+      ".pwu-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 6px; font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }",
+      ".pwu-leg-dot { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }",
+      ".pwu-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; margin-top: 8px; font-size: 11px; }",
+      ".pwu-kv { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }",
+      ".pwu-kv-k { color: var(--text-dim); white-space: nowrap; }",
+      ".pwu-kv-v { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+      ".pwu-chart-tip { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); min-height: 15px; }",
+      ".pwu-svg-bar { cursor: pointer; transition: opacity .12s ease; }",
+      ".pwu-svg-bar:hover { opacity: .82; }",
+      ".pwu-list { display: flex; flex-direction: column; gap: 6px; }",
+      ".pwu-sess-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--border) 60%, transparent); background: var(--bg); cursor: pointer; text-align: left; width: 100%; color: inherit; }",
+      ".pwu-sess-row:hover { background: var(--bg-hover); border-color: var(--accent); }",
+      ".pwu-sess-name { font-size: 11px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }",
+      ".pwu-sess-meta { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); white-space: nowrap; }",
+      ".pwu-qcard { background: var(--bg); border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); border-radius: 9px; padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; }",
+      ".pwu-qcard.is-alert { border-color: color-mix(in srgb, var(--pwu-warn) 55%, var(--border)); }",
+      ".pwu-qcard.is-stale { opacity: .72; }",
+      ".pwu-table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 10px; font-variant-numeric: tabular-nums; }",
+      ".pwu-table th { text-align: left; color: var(--text-dim); font-weight: 500; padding: 4px 5px; border-bottom: 1px solid var(--border); }",
+      ".pwu-table td { padding: 4px 5px; border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent); color: var(--text-muted); white-space: nowrap; }",
+      ".pwu-table tr:last-child td { border-bottom: none; }",
+      ".pwu-empty { text-align: center; padding: 18px 10px; color: var(--text-dim); font-size: 11px; }"
+    ].join("\n");
+    document.head.appendChild(st);
+  }
+
+  // ── 解析原生 Session info 按钮获取当前会话实时流式数据 ──────
+  function parseLocaleNumber(raw) {
+    var cleaned = String(raw || "").replace(/[^\d.]/g, "");
+    var val = Number(cleaned);
+    return isFinite(val) ? val : 0;
+  }
+
+  function findNativeStatsButton() {
+    var btns = document.querySelectorAll("button");
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (b.id === "pwusage-pill") continue;
+      if (b.getAttribute("data-mobile-toolbar-stats") === "true") {
+        if (b.offsetParent !== null || b.getBoundingClientRect().width > 0 || b.getAttribute("data-pwusage-native-stats") === "1") return b;
+      }
+      var al = b.getAttribute("aria-label") || "";
+      var ttl = b.getAttribute("title") || "";
+      if (al === "Session info" || al === "会话信息" ||
+          (ttl.indexOf("|") !== -1 && (/\bInput:/i.test(ttl) || /输入\s*:/.test(ttl) || /\$\d/.test(ttl)))) {
+        if (b.getBoundingClientRect().width > 0 || b.getAttribute("data-pwusage-native-stats") === "1") {
+          return b;
+        }
+      }
+    }
+    return null;
+  }
+
+  function readLiveNativeStats() {
+    var btn = findNativeStatsButton();
+    if (!btn) return null;
+    if (btn.getAttribute("data-pwusage-native-stats") !== "1") {
+      btn.setAttribute("data-pwusage-native-stats", "1");
+    }
+    var title = btn.getAttribute("title") || "";
+    if (!title) return null;
+    var parts = title.split(/\s*\|\s*/);
+    var out = {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      cost: 0,
+      contextPct: null,
+      contextWindow: 0
+    };
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i].trim();
+      if (/^(?:Input|输入)\s*:/i.test(p)) {
+        out.input = parseLocaleNumber(p.split(":").slice(1).join(":"));
+      } else if (/^(?:Output|输出)\s*:/i.test(p)) {
+        out.output = parseLocaleNumber(p.split(":").slice(1).join(":"));
+      } else if (/^(?:Cache\s*Read|缓存读取|读取缓存)\s*:/i.test(p)) {
+        out.cacheRead = parseLocaleNumber(p.split(":").slice(1).join(":"));
+      } else if (/^(?:Cache\s*Write|缓存写入|写入缓存)\s*:/i.test(p)) {
+        out.cacheWrite = parseLocaleNumber(p.split(":").slice(1).join(":"));
+      } else if (/^(?:Cost|费用|花费)\s*:/i.test(p) || /\$\d/.test(p)) {
+        var mCost = p.match(/\$\s*([\d,.]+)/);
+        if (mCost) out.cost = Number(mCost[1].replace(/,/g, "")) || 0;
+      } else if (/^(?:Context|上下文)\s*:/i.test(p) || /%\s*\/\s*[\d,.]+/.test(p)) {
+        var mCtx = p.match(/([\d.]+|\?)\s*%\s*\/\s*([\d,.\s]+)/);
+        if (mCtx) {
+          out.contextPct = mCtx[1] === "?" ? null : Number(mCtx[1]);
+          out.contextWindow = parseLocaleNumber(mCtx[2]);
+        }
+      }
+    }
+    if (!out.input && !out.output && !out.cacheRead && !out.contextWindow) return null;
+    return out;
+  }
+
+  // ── 数据拉取 ───────────────────────────────────────────────
+  function fetchSnapshot() {
+    if (state.loadingSnapshot) return Promise.resolve();
+    state.loadingSnapshot = true;
+    return fetch(DATA_URL + "?t=" + Date.now(), { cache: "no-store", credentials: "same-origin" })
+      .then(function (res) {
+        state.snapshotStatus = res.status;
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (json) {
+        state.snapshot = json;
+        state.snapshotError = null;
+      })
+      .catch(function (err) {
+        state.snapshotError = err && err.message ? err.message : "读取失败";
+      })
+      .finally(function () {
+        state.loadingSnapshot = false;
+        renderAll();
+      });
+  }
+
+  function postSessionStats(ids) {
+    if (!ids || !ids.length) return Promise.resolve({});
+    return fetch("/api/sessions/stats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: ids.slice(0, 200) }),
+      cache: "no-store",
+      credentials: "same-origin"
+    }).then(function (r) {
+      if (!r.ok) throw new Error("stats HTTP " + r.status);
+      return r.json();
+    }).then(function (d) {
+      return (d && d.stats) || {};
+    });
+  }
+
+  function fetchPiStats(force) {
+    if (state.loadingPi) return Promise.resolve();
+    if (!force && state.piFetchedAt && Date.now() - state.piFetchedAt < PI_CACHE_MS) {
+      return Promise.resolve();
+    }
+    state.loadingPi = true;
+    return fetch("/api/sessions", { cache: "no-store", credentials: "same-origin" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("sessions HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (d) {
+        var list = (d && Array.isArray(d.sessions)) ? d.sessions : [];
+        state.sessions = list;
+        var cutoff = Date.now() - 8 * 86400000;
+        var ids = [];
+        var seen = {};
+        if (state.currentSid) {
+          ids.push(state.currentSid);
+          seen[state.currentSid] = true;
+        }
+        for (var i = 0; i < list.length && ids.length < 200; i++) {
+          var s = list[i];
+          if (!s || !s.id || seen[s.id]) continue;
+          var mt = Date.parse(s.modified || s.created || "");
+          if (isFinite(mt) && mt >= cutoff) {
+            ids.push(s.id);
+            seen[s.id] = true;
+          }
+        }
+        if (ids.length === 0 && list.length > 0) {
+          for (var j = 0; j < Math.min(20, list.length); j++) {
+            if (list[j] && list[j].id) ids.push(list[j].id);
+          }
+        }
+        return postSessionStats(ids);
+      })
+      .then(function (stats) {
+        state.statsMap = Object.assign({}, state.statsMap, stats);
+        state.piFetchedAt = Date.now();
+        state.piError = null;
+      })
+      .catch(function (err) {
+        state.piError = err && err.message ? err.message : "Pi 统计读取失败";
+      })
+      .finally(function () {
+        state.loadingPi = false;
+        renderAll();
+      });
+  }
+
+  function fetchCurrentSessionOnly(sid) {
+    if (!sid) return;
+    postSessionStats([sid]).then(function (stats) {
+      if (stats && stats[sid]) {
+        state.statsMap = Object.assign({}, state.statsMap, stats);
+        renderAll();
+      }
+    }).catch(function () {});
+  }
+
+  function refreshAll(force) {
+    fetchSnapshot();
+    fetchPiStats(!!force);
+  }
+
+  // ── 聚合计算 ───────────────────────────────────────────────
+  function getCurrentSessionSummary() {
+    var sid = state.currentSid;
+    var apiStat = sid ? state.statsMap[sid] : null;
+    var live = state.liveCurrent;
+    if (!sid && !live) return null;
+
+    var tokens = {
+      input: live ? live.input : (apiStat && apiStat.tokens ? apiStat.tokens.input || 0 : 0),
+      output: live ? live.output : (apiStat && apiStat.tokens ? apiStat.tokens.output || 0 : 0),
+      cacheRead: live ? live.cacheRead : (apiStat && apiStat.tokens ? apiStat.tokens.cacheRead || 0 : 0),
+      cacheWrite: live ? live.cacheWrite : (apiStat && apiStat.tokens ? apiStat.tokens.cacheWrite || 0 : 0)
+    };
+    if (apiStat && apiStat.tokens) {
+      if ((apiStat.tokens.input || 0) > tokens.input) tokens.input = apiStat.tokens.input;
+      if ((apiStat.tokens.output || 0) > tokens.output) tokens.output = apiStat.tokens.output;
+      if ((apiStat.tokens.cacheRead || 0) > tokens.cacheRead) tokens.cacheRead = apiStat.tokens.cacheRead;
+      if ((apiStat.tokens.cacheWrite || 0) > tokens.cacheWrite) tokens.cacheWrite = apiStat.tokens.cacheWrite;
+    }
+    tokens.total = tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite;
+    var denom = tokens.input + tokens.cacheRead + tokens.cacheWrite;
+    var hitRate = denom > 0 ? Math.round((tokens.cacheRead / denom) * 1000) / 10 : 0;
+    var cost = Math.max(live ? live.cost : 0, apiStat ? apiStat.cost || 0 : 0);
+
+    var sessMeta = null;
+    for (var i = 0; i < state.sessions.length; i++) {
+      if (state.sessions[i].id === sid) { sessMeta = state.sessions[i]; break; }
+    }
+
+    return {
+      sid: sid,
+      name: (sessMeta && sessMeta.name) || (sessMeta && sessMeta.firstMessage ? sessMeta.firstMessage.slice(0, 48) : ""),
+      model: apiStat && apiStat.model ? apiStat.model : null,
+      thinkingLevel: apiStat && apiStat.thinkingLevel ? apiStat.thinkingLevel : null,
+      toolCalls: apiStat ? apiStat.toolCalls || 0 : 0,
+      totalActiveMs: apiStat ? apiStat.totalActiveMs || 0 : 0,
+      tokens: tokens,
+      hitRate: hitRate,
+      cost: cost,
+      contextPct: live ? live.contextPct : null,
+      contextWindow: live ? live.contextWindow : 0
+    };
+  }
+
+  function computePiAggregate() {
+    var keys = recent7DayKeys();
+    var todayKey = keys[keys.length - 1];
+    var dayMap = {};
+    for (var i = 0; i < keys.length; i++) {
+      dayMap[keys[i]] = {
+        date: keys[i],
+        label: keys[i].slice(5),
+        sessions: 0,
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        total: 0,
+        cost: 0
+      };
+    }
+
+    var modelMap = {};
+    var topSessions = [];
+    var total7d = { sessions: 0, tokens: 0, cost: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
+    for (var j = 0; j < state.sessions.length; j++) {
+      var s = state.sessions[j];
+      var st = state.statsMap[s.id];
+      if (!st || !st.tokens) continue;
+      var dk = cnDayKey(s.modified || s.created);
+      if (!dayMap[dk]) continue;
+
+      var tk = st.tokens;
+      var tot = (tk.input || 0) + (tk.output || 0) + (tk.cacheRead || 0) + (tk.cacheWrite || 0);
+      var cost = Number(st.cost) || 0;
+
+      var slot = dayMap[dk];
+      slot.sessions += 1;
+      slot.input += tk.input || 0;
+      slot.output += tk.output || 0;
+      slot.cacheRead += tk.cacheRead || 0;
+      slot.cacheWrite += tk.cacheWrite || 0;
+      slot.total += tot;
+      slot.cost += cost;
+
+      total7d.sessions += 1;
+      total7d.tokens += tot;
+      total7d.cost += cost;
+      total7d.input += tk.input || 0;
+      total7d.output += tk.output || 0;
+      total7d.cacheRead += tk.cacheRead || 0;
+      total7d.cacheWrite += tk.cacheWrite || 0;
+
+      var mLabel = st.model ? ((st.model.provider ? st.model.provider + "/" : "") + (st.model.modelId || "")) : "unknown";
+      if (!modelMap[mLabel]) modelMap[mLabel] = { model: mLabel, sessions: 0, tokens: 0, cost: 0 };
+      modelMap[mLabel].sessions += 1;
+      modelMap[mLabel].tokens += tot;
+      modelMap[mLabel].cost += cost;
+
+      topSessions.push({
+        id: s.id,
+        name: s.name || (s.firstMessage || "未命名会话").replace(/\s+/g, " ").slice(0, 42),
+        tokens: tot,
+        cost: cost,
+        model: mLabel,
+        day: dk.slice(5)
+      });
+    }
+
+    topSessions.sort(function (a, b) { return b.tokens - a.tokens; });
+    var models = Object.keys(modelMap).map(function (k) { return modelMap[k]; });
+    models.sort(function (a, b) { return b.tokens - a.tokens; });
+
+    var days = keys.map(function (k) { return dayMap[k]; });
+    return {
+      today: dayMap[todayKey],
+      total7d: total7d,
+      days: days,
+      models: models.slice(0, 6),
+      topSessions: topSessions.slice(0, 6)
+    };
+  }
+
+  // ── SVG 图表组件 ──────────────────────────────────────────
+  function svgGaugeIcon() {
+    return '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent);flex-shrink:0" aria-hidden="true">' +
+      '<path d="M12 14l4-4"/>' +
+      '<path d="M3.34 19a10 10 0 1 1 17.32 0"/>' +
+      '</svg>';
+  }
+
+  function svgDonut(pct, size, strokeW, color, titleText, subText) {
+    var safePct = pct == null || !isFinite(pct) ? 0 : Math.max(0, Math.min(100, Number(pct)));
+    var r = 42;
+    var c = 2 * Math.PI * r;
+    var dash = (c * safePct) / 100;
+    var centerText = pct == null || !isFinite(pct) ? "—" : Math.round(safePct) + "%";
+    return (
+      '<div class="pwu-ring-item">' +
+      '<svg width="' + size + '" height="' + size + '" viewBox="0 0 100 100" aria-hidden="true">' +
+      '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="var(--pwu-track)" stroke-width="' + strokeW + '"/>' +
+      '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="' + strokeW + '"' +
+      ' stroke-linecap="round" stroke-dasharray="' + dash.toFixed(2) + ' ' + c.toFixed(2) + '" transform="rotate(-90 50 50)"/>' +
+      '<text x="50" y="54" text-anchor="middle" fill="var(--text)" font-family="var(--font-mono)" font-size="21" font-weight="700">' + esc(centerText) + '</text>' +
+      '</svg>' +
+      '<div class="pwu-ring-lbl">' + esc(titleText) + '</div>' +
+      '<div class="pwu-ring-sub">' + esc(subText) + '</div>' +
+      '</div>'
+    );
+  }
+
+  function svgStackedBars(days, seriesKeys, colors, attrKind, hoverIdx) {
+    if (!days || !days.length) return '<div class="pwu-empty">暂无 7 天数据</div>';
+    var maxTotal = 1;
+    for (var i = 0; i < days.length; i++) {
+      var t = Number(days[i].total) || 0;
+      if (t > maxTotal) maxTotal = t;
+    }
+    var W = 420;
+    var H = 104;
+    var padL = 4;
+    var padR = 4;
+    var padT = 8;
+    var padB = 20;
+    var plotH = H - padT - padB;
+    var colW = (W - padL - padR) / days.length;
+    var barW = Math.min(30, colW * 0.56);
+
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:' + H + 'px;display:block;overflow:visible">';
+    for (var g = 0; g <= 2; g++) {
+      var gy = padT + (plotH * g) / 2;
+      svg += '<line x1="0" y1="' + gy.toFixed(1) + '" x2="' + W + '" y2="' + gy.toFixed(1) + '" stroke="var(--border)" stroke-opacity="0.35" stroke-dasharray="2 3"/>';
+    }
+
+    for (var d = 0; d < days.length; d++) {
+      var day = days[d];
+      var x = padL + d * colW + (colW - barW) / 2;
+      var curY = padT + plotH;
+      var active = hoverIdx === d;
+      svg += '<g class="pwu-svg-bar" data-chart="' + esc(attrKind) + '" data-idx="' + d + '">';
+      svg += '<rect x="' + (padL + d * colW).toFixed(1) + '" y="0" width="' + colW.toFixed(1) + '" height="' + H + '" fill="' + (active ? "var(--bg-hover)" : "transparent") + '" rx="4" opacity="' + (active ? "0.5" : "0") + '"/>';
+
+      var tot = Number(day.total) || 0;
+      if (tot > 0) {
+        for (var s = 0; s < seriesKeys.length; s++) {
+          var val = Number(day[seriesKeys[s]]) || 0;
+          if (val <= 0) continue;
+          var segH = Math.max(1.5, (val / maxTotal) * plotH);
+          curY -= segH;
+          if (curY < padT) { segH -= (padT - curY); curY = padT; }
+          svg += '<rect x="' + x.toFixed(1) + '" y="' + curY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + segH.toFixed(1) + '" rx="2" fill="' + colors[s] + '"/>';
+        }
+      } else {
+        svg += '<rect x="' + x.toFixed(1) + '" y="' + (padT + plotH - 2).toFixed(1) + '" width="' + barW.toFixed(1) + '" height="2" rx="1" fill="var(--pwu-track)"/>';
+      }
+
+      svg += '<text x="' + (x + barW / 2).toFixed(1) + '" y="' + (H - 4) + '" text-anchor="middle" fill="' + (active ? "var(--text)" : "var(--text-dim)") + '" font-family="var(--font-mono)" font-size="10" font-weight="' + (active ? "700" : "400") + '">' + esc(day.label) + '</text>';
+      svg += '</g>';
+    }
+    svg += '</svg>';
+    return svg;
+  }
+
+  // ── 渲染顶栏胶囊（折叠态） ────────────────────────────────
+  function renderPillHtml(isMobile) {
+    var snap = state.snapshot;
+    var agySum = snap && snap.agy && snap.agy.ok ? snap.agy.summary : null;
+    var cur = getCurrentSessionSummary();
+    var piAgg = computePiAggregate();
+    var magToday = snap && snap.magpie && snap.magpie.today ? snap.magpie.today : null;
+    var quotas = snap && snap.magpie && Array.isArray(snap.magpie.quotas) ? snap.magpie.quotas : [];
+    var hasAlert = quotas.some(function (q) { return q.alert && !q.stale; });
+
+    if (prefs.compact || isMobile) {
+      var minPct = agySum && agySum.min_pct != null ? agySum.min_pct : null;
+      var badgeTxt = minPct != null ? Math.round(minPct) + "%" : (cur ? fmtCost(cur.cost) : "用量");
+      var badgeCol = minPct != null ? toneByPct(minPct) : "var(--text)";
+      return svgGaugeIcon() +
+        '<span style="font-weight:600;color:' + badgeCol + '">' + esc(badgeTxt) + '</span>' +
+        (hasAlert ? '<span class="pwu-pill-dot" title="存在渠道额度预警"></span>' : '') +
+        '<svg class="pwu-pill-chev" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>';
+    }
+
+    var segs = [];
+    segs.push(svgGaugeIcon());
+
+    var agyAvail = !(snap && snap.agy && snap.agy.available === false);
+    var magAvail = !(snap && snap.magpie && snap.magpie.available === false);
+
+    if (prefs.showAgy && agyAvail) {
+      if (agySum) {
+        var gPct = agySum.gemini_5h != null && agySum.gemini_weekly != null
+          ? Math.min(agySum.gemini_5h, agySum.gemini_weekly)
+          : (agySum.gemini_5h != null ? agySum.gemini_5h : agySum.gemini_weekly);
+        var cPct = agySum.claude_5h != null && agySum.claude_weekly != null
+          ? Math.min(agySum.claude_5h, agySum.claude_weekly)
+          : (agySum.claude_5h != null ? agySum.claude_5h : agySum.claude_weekly);
+        var gCol = toneByPct(gPct);
+        var cCol = toneByPct(cPct);
+        segs.push(
+          '<span class="pwu-pill-grp">' +
+            '<span class="pwu-pill-lbl">G</span>' +
+            '<span class="pwu-pill-bar pwu-cq-bar"><i style="width:' + Math.max(4, Math.min(100, gPct || 0)) + '%;background:' + gCol + '"></i></span>' +
+            '<span style="color:' + gCol + ';font-weight:600">' + (gPct != null ? Math.round(gPct) + "%" : "—") + '</span>' +
+            '<span class="pwu-pill-grp pwu-cq-agy-c" style="margin-left:2px">' +
+              '<span class="pwu-pill-lbl">C</span>' +
+              '<span class="pwu-pill-bar pwu-cq-bar"><i style="width:' + Math.max(4, Math.min(100, cPct || 0)) + '%;background:' + cCol + '"></i></span>' +
+              '<span style="color:' + cCol + ';font-weight:600">' + (cPct != null ? Math.round(cPct) + "%" : "—") + '</span>' +
+            '</span>' +
+          '</span>'
+        );
+      } else {
+        segs.push('<span class="pwu-pill-grp"><span class="pwu-pill-lbl">AGY</span><span>' + (state.snapshotStatus === 404 ? "待重启" : "…") + '</span></span>');
+      }
+    }
+
+    if (prefs.showPi) {
+      if (segs.length > 1) segs.push('<span class="pwu-pill-sep pwu-cq-pi"></span>');
+      if (cur && cur.tokens.total > 0) {
+        segs.push(
+          '<span class="pwu-pill-grp pwu-cq-pi">' +
+            '<span style="color:var(--text-muted)">↑' + fmtTokEn(cur.tokens.input) + ' ↓' + fmtTokEn(cur.tokens.output) + '</span>' +
+            '<span style="color:var(--pwu-ok);font-weight:600">' + cur.hitRate.toFixed(0) + '%</span>' +
+            (cur.cost > 0 ? '<span style="color:var(--text);font-weight:600">' + fmtCost(cur.cost) + '</span>' : '') +
+          '</span>'
+        );
+      } else if (piAgg.today && piAgg.today.total > 0) {
+        segs.push(
+          '<span class="pwu-pill-grp pwu-cq-pi">' +
+            '<span class="pwu-pill-lbl">Pi</span>' +
+            '<span>今日 ' + fmtTokEn(piAgg.today.total) + '</span>' +
+            (piAgg.today.cost > 0 ? '<span style="color:var(--text);font-weight:600">' + fmtCost(piAgg.today.cost) + '</span>' : '') +
+          '</span>'
+        );
+      } else {
+        segs.push('<span class="pwu-pill-grp pwu-cq-pi"><span class="pwu-pill-lbl">Pi</span><span>就绪</span></span>');
+      }
+    }
+
+    if (prefs.showMagpie && magAvail && magToday) {
+      if (segs.length > 1) segs.push('<span class="pwu-pill-sep pwu-cq-mag"></span>');
+      segs.push(
+        '<span class="pwu-pill-grp pwu-cq-mag" title="Magpie 今日 ' + fmtNum(magToday.requests) + ' 次请求">' +
+          '<span class="pwu-pill-lbl">M</span>' +
+          '<span>' + fmtNum(magToday.requests) + '</span>' +
+          '<span style="color:var(--text-dim)">·</span>' +
+          '<span>' + fmtTokEn(magToday.total_tokens) + '</span>' +
+          (hasAlert ? '<span class="pwu-pill-dot" title="有渠道额度紧缺或临期"></span>' : '') +
+        '</span>'
+      );
+    }
+
+    segs.push('<svg class="pwu-pill-chev" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>');
+    return segs.join("");
+  }
+
+  // ── 渲染弹窗四个 Tab ───────────────────────────────────────
+  function renderSnapshotBanner() {
+    if (state.snapshotStatus === 404) {
+      return '<div class="pwu-notice">本地数据文件 <code>/pi-web-usage-data.json</code> 暂未就绪（等待 <code>pi-web</code> 重启加载静态资源，Pi 会话统计已正常可用）。</div>';
+    }
+    if (state.snapshotError && !state.snapshot) {
+      return '<div class="pwu-notice">快照加载异常：' + esc(state.snapshotError) + '</div>';
+    }
+    if (state.snapshot && state.snapshot.agy && state.snapshot.agy.stale) {
+      return '<div class="pwu-notice">AGY 实时拉取暂时失败，当前展示历史缓存（' + esc(state.snapshot.agy.error || "超时") + '）。</div>';
+    }
+    return "";
+  }
+
+  function agyGroupLabel(name) {
+    var n = String(name || "");
+    if (/^gemini/i.test(n)) return "Gemini 系列";
+    if (/claude/i.test(n)) return "Claude 与 GPT 系列";
+    return n;
+  }
+
+  function sortAgyBuckets(buckets) {
+    var arr = Array.isArray(buckets) ? buckets.slice() : [];
+    var rank = { "5h": 0, weekly: 1 };
+    arr.sort(function (a, b) {
+      var ra = Object.prototype.hasOwnProperty.call(rank, a && a.window) ? rank[a.window] : 2;
+      var rb = Object.prototype.hasOwnProperty.call(rank, b && b.window) ? rank[b.window] : 2;
+      return ra - rb;
+    });
+    return arr;
+  }
+
+  function renderAgyGroupCard(grp, big) {
+    var buckets = sortAgyBuckets(grp.buckets);
+    var ringsHtml = "";
+    for (var i = 0; i < buckets.length; i++) {
+      var b = buckets[i];
+      var lbl = b.window === "5h" ? "5 小时窗口" : (b.window === "weekly" ? "周限额窗口" : b.name);
+      var sub = fmtCountdown(b.reset_time, b.is_epoch_reset);
+      ringsHtml += svgDonut(b.remaining_pct, big ? 84 : 68, big ? 8 : 9, toneByPct(b.remaining_pct), lbl, sub);
+    }
+    var modelsText = (grp.description || "").replace(/^Models within this group:\s*/i, "");
+    return (
+      '<div class="pwu-card">' +
+        '<div class="pwu-card-hd">' +
+          '<div class="pwu-card-title">' + esc(agyGroupLabel(grp.name)) + '</div>' +
+          '<span class="pwu-badge pwu-badge-accent">AGY 配额</span>' +
+        '</div>' +
+        '<div class="pwu-rings">' + ringsHtml + '</div>' +
+        (big && modelsText ? '<div style="margin-top:8px;padding-top:7px;border-top:1px solid color-mix(in srgb,var(--border) 50%,transparent);font-size:10px;color:var(--text-dim);line-height:1.45">包含模型：' + esc(modelsText) + '</div>' : '') +
+      '</div>'
+    );
+  }
+
+  function renderCurrentSessionCard(cur) {
+    if (!cur) {
+      return '<div class="pwu-card"><div class="pwu-card-hd"><div class="pwu-card-title">当前 Pi 会话</div><span class="pwu-badge">未选择</span></div><div class="pwu-empty">打开或新建会话后显示实时 Token 与上下文占用</div></div>';
+    }
+    var t = cur.tokens;
+    var tot = Math.max(1, t.total);
+    var wIn = (t.input / tot) * 100;
+    var wOut = (t.output / tot) * 100;
+    var wCr = (t.cacheRead / tot) * 100;
+    var wCw = (t.cacheWrite / tot) * 100;
+    var modelTxt = cur.model ? ((cur.model.provider ? cur.model.provider + "/" : "") + (cur.model.modelId || "")) : "未知模型";
+    var ctxPct = cur.contextPct;
+    var ctxCol = ctxPct != null ? (ctxPct > 90 ? "var(--pwu-bad)" : (ctxPct > 70 ? "var(--pwu-warn)" : "var(--accent)")) : "var(--accent)";
+
+    return (
+      '<div class="pwu-card">' +
+        '<div class="pwu-card-hd">' +
+          '<div class="pwu-card-title" title="' + esc(modelTxt) + '">' + esc(cur.name || "当前 Pi 会话") + '</div>' +
+          (cur.thinkingLevel ? '<span class="pwu-badge pwu-badge-accent">思考: ' + esc(cur.thinkingLevel) + '</span>' : '<span class="pwu-badge">实时</span>') +
+        '</div>' +
+        '<div style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);margin-bottom:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(modelTxt) + '</div>' +
+        '<div class="pwu-bar-track" style="height:8px">' +
+          (wIn > 0 ? '<div class="pwu-bar-fill" style="width:' + wIn.toFixed(2) + '%;background:var(--pwu-c1)" title="Input"></div>' : '') +
+          (wOut > 0 ? '<div class="pwu-bar-fill" style="width:' + wOut.toFixed(2) + '%;background:var(--pwu-c2)" title="Output"></div>' : '') +
+          (wCr > 0 ? '<div class="pwu-bar-fill" style="width:' + wCr.toFixed(2) + '%;background:var(--pwu-c3)" title="Cache Read"></div>' : '') +
+          (wCw > 0 ? '<div class="pwu-bar-fill" style="width:' + wCw.toFixed(2) + '%;background:var(--pwu-c4)" title="Cache Write"></div>' : '') +
+        '</div>' +
+        '<div class="pwu-legend">' +
+          '<span><i class="pwu-leg-dot" style="background:var(--pwu-c1)"></i>入 ' + fmtTokEn(t.input) + '</span>' +
+          '<span><i class="pwu-leg-dot" style="background:var(--pwu-c2)"></i>出 ' + fmtTokEn(t.output) + '</span>' +
+          '<span><i class="pwu-leg-dot" style="background:var(--pwu-c3)"></i>缓存读 ' + fmtTokEn(t.cacheRead) + '</span>' +
+          (t.cacheWrite > 0 ? '<span><i class="pwu-leg-dot" style="background:var(--pwu-c4)"></i>缓存写 ' + fmtTokEn(t.cacheWrite) + '</span>' : '') +
+        '</div>' +
+        (cur.contextWindow > 0 ? (
+          '<div style="margin-top:8px">' +
+            '<div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-dim);margin-bottom:3px">' +
+              '<span>上下文窗口</span>' +
+              '<span style="font-family:var(--font-mono);color:var(--text)">' + (ctxPct != null ? ctxPct.toFixed(1) + "%" : "?") + ' / ' + fmtTokEn(cur.contextWindow) + '</span>' +
+            '</div>' +
+            '<div class="pwu-bar-track"><div class="pwu-bar-fill" style="width:' + Math.min(100, ctxPct || 0) + '%;background:' + ctxCol + '"></div></div>' +
+          '</div>'
+        ) : '') +
+        '<div class="pwu-kv-grid">' +
+          '<div class="pwu-kv"><span class="pwu-kv-k">总 Tokens</span><span class="pwu-kv-v">' + fmtNum(t.total) + '</span></div>' +
+          '<div class="pwu-kv"><span class="pwu-kv-k">缓存命中</span><span class="pwu-kv-v" style="color:var(--pwu-ok)">' + cur.hitRate.toFixed(1) + '%</span></div>' +
+          '<div class="pwu-kv"><span class="pwu-kv-k">预估花费</span><span class="pwu-kv-v">' + fmtCost(cur.cost) + '</span></div>' +
+          '<div class="pwu-kv"><span class="pwu-kv-k">工具</span><span class="pwu-kv-v">' + cur.toolCalls + '次 · ' + fmtDuration(cur.totalActiveMs) + '</span></div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderOverviewTab() {
+    var snap = state.snapshot;
+    var agy = snap && snap.agy;
+    var mag = snap && snap.magpie;
+    var piAgg = computePiAggregate();
+    var cur = getCurrentSessionSummary();
+    var html = renderSnapshotBanner();
+
+    if (agy && agy.groups && agy.groups.length) {
+      html += '<div class="pwu-grid-2">';
+      for (var i = 0; i < agy.groups.length; i++) {
+        html += renderAgyGroupCard(agy.groups[i], false);
+      }
+      html += '</div>';
+    }
+
+    var alerts = (mag && Array.isArray(mag.quotas))
+      ? mag.quotas.filter(function (q) { return q.alert && !q.stale; }).slice(0, 5)
+      : [];
+
+    var magToday = mag && mag.today ? mag.today : null;
+    var piToday = piAgg.today;
+
+    var rightCard = '<div class="pwu-card">' +
+      '<div class="pwu-card-hd">' +
+        '<div class="pwu-card-title">今日全平台概览</div>' +
+        '<span class="pwu-badge ' + (mag && mag.alive ? "pwu-badge-ok" : "") + '">' + (mag && mag.alive ? "Magpie 在线" : "Pi-Web") + '</span>' +
+      '</div>' +
+      '<div class="pwu-kv-grid" style="margin-top:0">' +
+        '<div class="pwu-kv"><span class="pwu-kv-k">Pi 今日会话</span><span class="pwu-kv-v">' + (piToday ? piToday.sessions : 0) + ' 个</span></div>' +
+        '<div class="pwu-kv"><span class="pwu-kv-k">Pi 今日花费</span><span class="pwu-kv-v">' + (piToday ? fmtCost(piToday.cost) : "$0.00") + '</span></div>' +
+        '<div class="pwu-kv"><span class="pwu-kv-k">Pi 今日消耗</span><span class="pwu-kv-v">' + (piToday ? fmtTok(piToday.total) : "0") + '</span></div>' +
+        '<div class="pwu-kv"><span class="pwu-kv-k">Pi 7日花费</span><span class="pwu-kv-v">' + fmtCost(piAgg.total7d.cost) + '</span></div>' +
+        '<div class="pwu-kv"><span class="pwu-kv-k">Pi 7日消耗</span><span class="pwu-kv-v">' + fmtTok(piAgg.total7d.tokens) + '</span></div>' +
+        '<div class="pwu-kv"><span class="pwu-kv-k">Pi 7日会话</span><span class="pwu-kv-v">' + piAgg.total7d.sessions + ' 个</span></div>' +
+      '</div>';
+
+    if (magToday) {
+      rightCard += '<div style="margin-top:9px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--border) 55%,transparent)">' +
+        '<div class="pwu-kv-grid" style="margin-top:0">' +
+          '<div class="pwu-kv"><span class="pwu-kv-k">Magpie 今日</span><span class="pwu-kv-v">' + fmtNum(magToday.requests) + ' 次</span></div>' +
+          '<div class="pwu-kv"><span class="pwu-kv-k">网关吞吐</span><span class="pwu-kv-v">' + fmtTok(magToday.total_tokens) + '</span></div>' +
+          '<div class="pwu-kv"><span class="pwu-kv-k">网关命中率</span><span class="pwu-kv-v" style="color:var(--pwu-ok)">' + magToday.cache_hit_rate + '%</span></div>' +
+          '<div class="pwu-kv"><span class="pwu-kv-k">平均延迟</span><span class="pwu-kv-v">' + fmtNum(magToday.avg_latency_ms) + ' ms</span></div>' +
+        '</div></div>';
+    }
+
+    if (alerts.length) {
+      var nowMsOv = Date.now();
+      var expHorizonOv = nowMsOv + 7 * 86400000;
+      rightCard += '<div style="margin-top:9px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--border) 55%,transparent)">' +
+        '<div style="font-size:10px;color:var(--text-dim);margin-bottom:5px">渠道紧缺 / 临期预警（点击看全部）</div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:5px">';
+      for (var a = 0; a < alerts.length; a++) {
+        var aq = alerts[a];
+        var minWin = null;
+        var soonExpireIso = null;
+        var soonExpireMs = Infinity;
+        for (var w = 0; w < (aq.windows || []).length; w++) {
+          var ww = aq.windows[w];
+          if (ww.aside) continue;
+          if (ww.has_pct && (minWin === null || ww.remain_pct < minWin)) minWin = ww.remain_pct;
+          if (ww.runs_out_at && ww.runs_out > 0 && ww.runs_out_at !== ww.resets_at) {
+            var ems = Date.parse(ww.runs_out_at);
+            if (isFinite(ems) && ems >= nowMsOv && ems <= expHorizonOv && ems < soonExpireMs) {
+              soonExpireMs = ems;
+              soonExpireIso = ww.runs_out_at;
+            }
+          }
+        }
+        var chipSub = "";
+        if (minWin !== null && minWin <= 25) {
+          chipSub = '<span style="font-family:var(--font-mono);color:' + (minWin <= 5 ? "var(--pwu-bad)" : "var(--pwu-warn)") + '">剩' + Math.round(minWin) + '%</span>';
+        } else if (soonExpireIso) {
+          chipSub = '<span style="font-family:var(--font-mono);color:var(--pwu-warn)">' + esc(fmtCountdown(soonExpireIso, false)) + '后过期</span>';
+        }
+        rightCard += '<button type="button" class="pwu-chip-btn" data-jump-tab="magpie" data-magpie-filter="alert" style="border-color:color-mix(in srgb,var(--pwu-warn) 50%,var(--border))">' +
+          '<span class="pwu-pill-dot" style="width:5px;height:5px"></span>' +
+          '<span>' + esc(aq.name) + '</span>' +
+          chipSub +
+        '</button>';
+      }
+      rightCard += '</div></div>';
+    }
+    rightCard += '</div>';
+
+    html += '<div class="pwu-grid-2">' + renderCurrentSessionCard(cur) + rightCard + '</div>';
+    return html;
+  }
+
+  function renderAgyTab() {
+    var agy = state.snapshot && state.snapshot.agy;
+    var html = renderSnapshotBanner();
+    if (!agy || !agy.groups || !agy.groups.length) {
+      return html + '<div class="pwu-card"><div class="pwu-empty">暂无 AGY 配额数据，请点击右上角刷新或等待定时采集器写入。</div></div>';
+    }
+    html += '<div class="pwu-grid-2">';
+    for (var i = 0; i < agy.groups.length; i++) {
+      html += renderAgyGroupCard(agy.groups[i], true);
+    }
+    html += '</div>';
+
+    html += '<div class="pwu-card">' +
+      '<div class="pwu-card-hd"><div class="pwu-card-title">配额时间明细</div><span class="pwu-badge">采集于 ' + esc(fmtAgeSec(agy.fetched_at)) + '</span></div>' +
+      '<div style="overflow-x:auto"><table class="pwu-table"><thead><tr><th>模型组</th><th>窗口</th><th>剩余比例</th><th>重置时间 (CST)</th><th>倒计时</th></tr></thead><tbody>';
+    for (var g = 0; g < agy.groups.length; g++) {
+      var grp = agy.groups[g];
+      var bks = sortAgyBuckets(grp.buckets);
+      for (var b = 0; b < bks.length; b++) {
+        var bk = bks[b];
+        html += '<tr>' +
+          '<td style="color:var(--text)">' + esc(agyGroupLabel(grp.name)) + '</td>' +
+          '<td>' + esc(bk.window === "5h" ? "5 小时" : (bk.window === "weekly" ? "周限额" : bk.name)) + '</td>' +
+          '<td style="color:' + toneByPct(bk.remaining_pct) + ';font-weight:700">' + bk.remaining_pct.toFixed(1) + '%</td>' +
+          '<td>' + esc(bk.is_epoch_reset ? "未触发" : fmtCnTime(bk.reset_time)) + '</td>' +
+          '<td>' + esc(fmtCountdown(bk.reset_time, bk.is_epoch_reset)) + '</td>' +
+        '</tr>';
+      }
+    }
+    html += '</tbody></table></div>';
+    if (agy.description) {
+      html += '<div style="margin-top:8px;font-size:10px;color:var(--text-dim);line-height:1.45">' + esc(agy.description) + '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function renderPiTab() {
+    var cur = getCurrentSessionSummary();
+    var agg = computePiAggregate();
+    var html = "";
+
+    if (state.piError) {
+      html += '<div class="pwu-notice">' + esc(state.piError) + '</div>';
+    }
+
+    var curHit = cur ? cur.hitRate : 0;
+    var curRight = cur
+      ? '<div class="pwu-card">' +
+          '<div class="pwu-card-hd"><div class="pwu-card-title">当前会话缓存效率</div><span class="pwu-badge pwu-badge-ok">命中率</span></div>' +
+          '<div style="display:flex;align-items:center;gap:14px">' +
+            svgDonut(curHit, 78, 8, "var(--pwu-ok)", "缓存命中", fmtTokEn(cur.tokens.cacheRead) + " 读取") +
+            '<div class="pwu-list" style="flex:1;min-width:0">' +
+              '<div class="pwu-kv"><span class="pwu-kv-k">Input</span><span class="pwu-kv-v">' + fmtNum(cur.tokens.input) + '</span></div>' +
+              '<div class="pwu-kv"><span class="pwu-kv-k">Output</span><span class="pwu-kv-v">' + fmtNum(cur.tokens.output) + '</span></div>' +
+              '<div class="pwu-kv"><span class="pwu-kv-k">Cache Read</span><span class="pwu-kv-v">' + fmtNum(cur.tokens.cacheRead) + '</span></div>' +
+              '<div class="pwu-kv"><span class="pwu-kv-k">Cache Write</span><span class="pwu-kv-v">' + fmtNum(cur.tokens.cacheWrite) + '</span></div>' +
+              '<div class="pwu-kv"><span class="pwu-kv-k">会话花费</span><span class="pwu-kv-v">' + fmtCost(cur.cost) + '</span></div>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      : '<div class="pwu-card"><div class="pwu-card-hd"><div class="pwu-card-title">当前会话缓存效率</div></div><div class="pwu-empty">暂无当前会话</div></div>';
+
+    html += '<div class="pwu-grid-2">' + renderCurrentSessionCard(cur) + curRight + '</div>';
+
+    html += '<div class="pwu-grid-4">' +
+      '<div class="pwu-kpi"><div class="pwu-kpi-k">今日会话</div><div class="pwu-kpi-v">' + (agg.today ? agg.today.sessions : 0) + '</div><div class="pwu-kpi-s">7日 ' + agg.total7d.sessions + ' 个</div></div>' +
+      '<div class="pwu-kpi"><div class="pwu-kpi-k">今日 Tokens</div><div class="pwu-kpi-v">' + fmtTok(agg.today ? agg.today.total : 0) + '</div><div class="pwu-kpi-s">入 ' + fmtTokEn(agg.today ? agg.today.input : 0) + ' / 出 ' + fmtTokEn(agg.today ? agg.today.output : 0) + '</div></div>' +
+      '<div class="pwu-kpi"><div class="pwu-kpi-k">近 7 日总 Tokens</div><div class="pwu-kpi-v">' + fmtTok(agg.total7d.tokens) + '</div><div class="pwu-kpi-s">缓存 ' + fmtTokEn(agg.total7d.cacheRead) + '</div></div>' +
+      '<div class="pwu-kpi"><div class="pwu-kpi-k">近 7 日花费</div><div class="pwu-kpi-v">' + fmtCost(agg.total7d.cost) + '</div><div class="pwu-kpi-s">今日 ' + fmtCost(agg.today ? agg.today.cost : 0) + '</div></div>' +
+    '</div>';
+
+    var hDay = state.hoverPiIdx != null && agg.days[state.hoverPiIdx] ? agg.days[state.hoverPiIdx] : null;
+    var tipTxt = hDay
+      ? hDay.date + " · " + hDay.sessions + " 个会话 · 总计 " + fmtTok(hDay.total) + " · 花费 " + fmtCost(hDay.cost)
+      : "悬停或点击柱子查看当日 Pi 会话统计";
+
+    html += '<div class="pwu-card">' +
+      '<div class="pwu-card-hd">' +
+        '<div class="pwu-card-title">Pi-Web 近 7 天每日消耗</div>' +
+        '<div class="pwu-chart-tip" id="pwu-pi-tip">' + esc(tipTxt) + '</div>' +
+      '</div>' +
+      svgStackedBars(agg.days, ["cacheRead", "input", "output", "cacheWrite"], ["var(--pwu-c3)", "var(--pwu-c1)", "var(--pwu-c2)", "var(--pwu-c4)"], "pi", state.hoverPiIdx) +
+      '<div class="pwu-legend">' +
+        '<span><i class="pwu-leg-dot" style="background:var(--pwu-c3)"></i>Cache Read</span>' +
+        '<span><i class="pwu-leg-dot" style="background:var(--pwu-c1)"></i>Input</span>' +
+        '<span><i class="pwu-leg-dot" style="background:var(--pwu-c2)"></i>Output</span>' +
+        '<span><i class="pwu-leg-dot" style="background:var(--pwu-c4)"></i>Cache Write</span>' +
+      '</div>' +
+    '</div>';
+
+    var modelsHtml = '<div class="pwu-card"><div class="pwu-card-hd"><div class="pwu-card-title">7 日模型分布</div><span class="pwu-badge">Top ' + agg.models.length + '</span></div>';
+    if (agg.models.length) {
+      var mMax = Math.max(1, agg.models[0].tokens);
+      modelsHtml += '<div class="pwu-list">';
+      for (var m = 0; m < agg.models.length; m++) {
+        var mod = agg.models[m];
+        var wPct = Math.max(3, (mod.tokens / mMax) * 100);
+        modelsHtml += '<div>' +
+          '<div style="display:flex;justify-content:space-between;font-size:10px;margin-bottom:2px">' +
+            '<span style="font-family:var(--font-mono);color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:66%">' + esc(mod.model) + '</span>' +
+            '<span style="font-family:var(--font-mono);color:var(--text-muted)">' + fmtTok(mod.tokens) + ' · ' + fmtCost(mod.cost) + '</span>' +
+          '</div>' +
+          '<div class="pwu-bar-track" style="height:4px"><div class="pwu-bar-fill" style="width:' + wPct.toFixed(1) + '%;background:var(--accent)"></div></div>' +
+        '</div>';
+      }
+      modelsHtml += '</div>';
+    } else {
+      modelsHtml += '<div class="pwu-empty">暂无统计</div>';
+    }
+    modelsHtml += '</div>';
+
+    var sessHtml = '<div class="pwu-card"><div class="pwu-card-hd"><div class="pwu-card-title">7 日高消耗会话</div><span class="pwu-badge">点击跳转</span></div>';
+    if (agg.topSessions.length) {
+      sessHtml += '<div class="pwu-list">';
+      for (var x = 0; x < agg.topSessions.length; x++) {
+        var ts = agg.topSessions[x];
+        sessHtml += '<button type="button" class="pwu-sess-row" data-open-session="' + esc(ts.id) + '">' +
+          '<span class="pwu-sess-name">' + esc(ts.name) + '</span>' +
+          '<span class="pwu-sess-meta">' + fmtTokEn(ts.tokens) + (ts.cost > 0 ? " · " + fmtCost(ts.cost) : "") + '</span>' +
+        '</button>';
+      }
+      sessHtml += '</div>';
+    } else {
+      sessHtml += '<div class="pwu-empty">暂无会话统计</div>';
+    }
+    sessHtml += '</div>';
+
+    html += '<div class="pwu-grid-2">' + modelsHtml + sessHtml + '</div>';
+    return html;
+  }
+
+  function renderMagpieTab() {
+    var snap = state.snapshot;
+    var mag = snap && snap.magpie;
+    var html = renderSnapshotBanner();
+    if (!mag) {
+      return html + '<div class="pwu-card"><div class="pwu-empty">暂无 Magpie 数据</div></div>';
+    }
+
+    var td = mag.today || {};
+    html += '<div class="pwu-grid-4">' +
+      '<div class="pwu-kpi"><div class="pwu-kpi-k">今日主模型调用</div><div class="pwu-kpi-v">' + fmtNum(td.requests) + '</div><div class="pwu-kpi-s">路由判档 ' + fmtNum(td.routing_requests) + ' 次</div></div>' +
+      '<div class="pwu-kpi"><div class="pwu-kpi-k">今日总吞吐</div><div class="pwu-kpi-v">' + fmtTok(td.total_tokens) + '</div><div class="pwu-kpi-s">入 ' + fmtTokEn(td.input_tokens) + ' / 出 ' + fmtTokEn(td.output_tokens) + '</div></div>' +
+      '<div class="pwu-kpi"><div class="pwu-kpi-k">缓存命中率</div><div class="pwu-kpi-v" style="color:var(--pwu-ok)">' + (td.cache_hit_rate || 0) + '%</div><div class="pwu-kpi-s">命中 ' + fmtTokEn(td.cache_read_tokens) + '</div></div>' +
+      '<div class="pwu-kpi"><div class="pwu-kpi-k">平均延迟</div><div class="pwu-kpi-v">' + fmtNum(td.avg_latency_ms) + '<span style="font-size:10px;font-weight:400">ms</span></div><div class="pwu-kpi-s">' + (mag.alive ? "网关在线" : "网关离线") + '</div></div>' +
+    '</div>';
+
+    var days = mag.daily_7d || [];
+    var hDay = state.hoverDayIdx != null && days[state.hoverDayIdx] ? days[state.hoverDayIdx] : null;
+    var tip = hDay
+      ? hDay.date + " · " + fmtNum(hDay.requests) + " 次 · 总计 " + fmtTok(hDay.total) + " (缓存读 " + fmtTokEn(hDay.cache_read) + ")"
+      : "悬停或点击柱子查看当日 Magpie 吞吐（已剔除路由判档）";
+
+    html += '<div class="pwu-card">' +
+      '<div class="pwu-card-hd">' +
+        '<div class="pwu-card-title">Magpie 近 7 天网关吞吐</div>' +
+        '<div class="pwu-chart-tip" id="pwu-mag-tip">' + esc(tip) + '</div>' +
+      '</div>' +
+      svgStackedBars(days, ["cache_read", "input", "output"], ["var(--pwu-c3)", "var(--pwu-c1)", "var(--pwu-c2)"], "magpie", state.hoverDayIdx) +
+      '<div class="pwu-legend">' +
+        '<span><i class="pwu-leg-dot" style="background:var(--pwu-c3)"></i>Cache Read</span>' +
+        '<span><i class="pwu-leg-dot" style="background:var(--pwu-c1)"></i>Input</span>' +
+        '<span><i class="pwu-leg-dot" style="background:var(--pwu-c2)"></i>Output</span>' +
+      '</div>' +
+    '</div>';
+
+    // 今日渠道与模型分布
+    var provs = mag.by_provider_today || [];
+    var provCard = '<div class="pwu-card"><div class="pwu-card-hd"><div class="pwu-card-title">今日调用分布（按渠道）</div></div>';
+    if (provs.length) {
+      var pMax = Math.max(1, provs[0].total);
+      provCard += '<div class="pwu-list">';
+      for (var p = 0; p < Math.min(6, provs.length); p++) {
+        var pr = provs[p];
+        provCard += '<div>' +
+          '<div style="display:flex;justify-content:space-between;font-size:10px;margin-bottom:2px">' +
+            '<span style="font-family:var(--font-mono);color:var(--text)">' + esc(pr.provider) + '</span>' +
+            '<span style="font-family:var(--font-mono);color:var(--text-muted)">' + pr.requests + '次 · ' + fmtTokEn(pr.total) + ' · ' + pr.cache_hit_rate + '%</span>' +
+          '</div>' +
+          '<div class="pwu-bar-track" style="height:4px"><div class="pwu-bar-fill" style="width:' + Math.max(3, (pr.total / pMax) * 100).toFixed(1) + '%;background:var(--accent)"></div></div>' +
+        '</div>';
+      }
+      provCard += '</div>';
+    } else {
+      provCard += '<div class="pwu-empty">今日暂无调用</div>';
+    }
+    provCard += '</div>';
+
+    // 渠道额度池
+    var allQuotas = Array.isArray(mag.quotas) ? mag.quotas : [];
+    var activeCount = allQuotas.filter(function (q) { return !q.stale; }).length;
+    var alertCount = allQuotas.filter(function (q) { return q.alert && !q.stale; }).length;
+    var filtered = allQuotas.filter(function (q) {
+      if (prefs.magpieFilter === "alert") return q.alert && !q.stale;
+      if (prefs.magpieFilter === "active") return !q.stale;
+      return true;
+    });
+
+    var quotaSection = '<div class="pwu-card">' +
+      '<div class="pwu-card-hd">' +
+        '<div class="pwu-card-title">渠道额度池（独立单位 · 不混算）</div>' +
+        '<div class="pwu-seg">' +
+          '<button type="button" data-magpie-filter="active" class="' + (prefs.magpieFilter === "active" ? "is-on" : "") + '">活跃 (' + activeCount + ')</button>' +
+          '<button type="button" data-magpie-filter="alert" class="' + (prefs.magpieFilter === "alert" ? "is-on" : "") + '">预警 (' + alertCount + ')</button>' +
+          '<button type="button" data-magpie-filter="all" class="' + (prefs.magpieFilter === "all" ? "is-on" : "") + '">全部 (' + allQuotas.length + ')</button>' +
+        '</div>' +
+      '</div>';
+
+    if (filtered.length) {
+      quotaSection += '<div class="pwu-grid-2">';
+      for (var q = 0; q < filtered.length; q++) {
+        var item = filtered[q];
+        var cls = "pwu-qcard" + (item.alert ? " is-alert" : "") + (item.stale ? " is-stale" : "");
+        quotaSection += '<div class="' + cls + '">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px">' +
+            '<span style="font-weight:600;font-size:11px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(item.name) + '</span>' +
+            (item.alert ? '<span class="pwu-badge pwu-badge-warn">紧缺/临期</span>' : (item.stale ? '<span class="pwu-badge">久未更新</span>' : (item.plan ? '<span class="pwu-badge">' + esc(item.plan) + '</span>' : ''))) +
+          '</div>' +
+          '<div style="font-family:var(--font-mono);font-size:10px;color:var(--text-dim);display:flex;justify-content:space-between;gap:6px">' +
+            '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(item.user || item.provider) + '</span>' +
+            (item.balance ? '<span style="color:var(--text);font-weight:600;white-space:nowrap">' + esc(item.balance) + '</span>' : '') +
+          '</div>';
+
+        var wins = item.windows || [];
+        for (var w = 0; w < wins.length; w++) {
+          var win = wins[w];
+          if (win.text) {
+            quotaSection += '<div style="font-size:10px;color:var(--text-muted);display:flex;justify-content:space-between;gap:6px"><span>' + esc(win.name) + '</span><span style="font-family:var(--font-mono)">' + esc(win.display || "") + '</span></div>';
+            continue;
+          }
+          if (!win.has_pct) {
+            quotaSection += '<div style="font-size:10px;color:var(--text-muted);display:flex;justify-content:space-between;gap:6px"><span>' + esc(win.name) + '</span><span style="font-family:var(--font-mono)">' + esc(win.display || (win.balance != null ? String(win.balance) + " " + win.unit : "")) + '</span></div>';
+            continue;
+          }
+          var col = toneByPct(win.remain_pct);
+          var rightTxt = win.display ? win.display + " (" + Math.round(win.remain_pct) + "%)" : ("剩 " + win.remain_pct.toFixed(0) + "%");
+          var showExp = false;
+          if (win.runs_out_at && win.runs_out > 0 && win.runs_out_at !== win.resets_at) {
+            var expMs = Date.parse(win.runs_out_at);
+            if (isFinite(expMs) && expMs > Date.now() && expMs <= Date.now() + 14 * 86400000) {
+              showExp = true;
+            }
+          }
+          quotaSection += '<div>' +
+            '<div style="display:flex;justify-content:space-between;gap:6px;font-size:10px;margin-bottom:2px">' +
+              '<span style="color:var(--text-muted)">' + esc(win.name) + '</span>' +
+              '<span style="font-family:var(--font-mono);color:' + col + '">' + esc(rightTxt) + '</span>' +
+            '</div>' +
+            '<div class="pwu-bar-track" style="height:4px"><div class="pwu-bar-fill" style="width:' + Math.max(0, Math.min(100, win.remain_pct)) + '%;background:' + col + '"></div></div>' +
+            (showExp ? '<div style="font-family:var(--font-mono);font-size:9px;color:var(--pwu-warn);margin-top:2px">临期：' + fmtNum(Math.round(win.runs_out)) + ' ' + esc(win.unit) + ' · ' + esc(fmtCountdown(win.runs_out_at, false)) + '后过期</div>' : '') +
+          '</div>';
+        }
+        quotaSection += '</div>';
+      }
+      quotaSection += '</div>';
+    } else {
+      quotaSection += '<div class="pwu-empty">当前筛选下没有渠道额度记录</div>';
+    }
+    quotaSection += '</div>';
+
+    // 最近 8 条调用流水
+    var calls = mag.recent_calls || [];
+    var callsCard = '<div class="pwu-card"><div class="pwu-card-hd"><div class="pwu-card-title">最近主模型调用流水</div><span class="pwu-badge">最新 ' + calls.length + ' 条</span></div>';
+    if (calls.length) {
+      callsCard += '<div style="overflow-x:auto"><table class="pwu-table"><thead><tr><th>时间</th><th>渠道</th><th>模型</th><th>入 / 出 / 缓存</th><th>耗时</th><th>状态</th></tr></thead><tbody>';
+      for (var c = 0; c < calls.length; c++) {
+        var rc = calls[c];
+        var okStatus = rc.status >= 200 && rc.status < 300;
+        callsCard += '<tr>' +
+          '<td>' + esc(rc.time) + '</td>' +
+          '<td style="color:var(--text)">' + esc(rc.provider) + '</td>' +
+          '<td style="max-width:150px;overflow:hidden;text-overflow:ellipsis">' + esc(rc.model) + '</td>' +
+          '<td>' + fmtTokEn(rc.in) + ' / ' + fmtTokEn(rc.out) + ' / ' + fmtTokEn(rc.cache_read) + '</td>' +
+          '<td>' + fmtNum(rc.ms) + 'ms</td>' +
+          '<td style="color:' + (okStatus ? "var(--pwu-ok)" : "var(--pwu-bad)") + '">' + rc.status + '</td>' +
+        '</tr>';
+      }
+      callsCard += '</tbody></table></div>';
+    } else {
+      callsCard += '<div class="pwu-empty">暂无最近调用记录</div>';
+    }
+    callsCard += '</div>';
+
+    html += provCard + quotaSection + callsCard;
+    return html;
+  }
+
+  function renderPopoverHtml() {
+    var snap = state.snapshot;
+    var ageStr = snap && snap.generated_at ? fmtAgeSec(snap.generated_at) : (state.loadingSnapshot ? "同步中" : "未就绪");
+    var agyAvail = !(snap && snap.agy && snap.agy.available === false);
+    var magAvail = !(snap && snap.magpie && snap.magpie.available === false);
+    var activeTab = prefs.tab;
+    if ((activeTab === "agy" && !agyAvail) || (activeTab === "magpie" && !magAvail)) {
+      activeTab = "overview";
+    }
+    var tabs = [{ id: "overview", label: "总览" }];
+    if (agyAvail) tabs.push({ id: "agy", label: "AGY 配额" });
+    tabs.push({ id: "pi", label: "Pi 会话" });
+    if (magAvail) tabs.push({ id: "magpie", label: "Magpie 渠道" });
+    var tabsHtml = '<div class="pwu-tabs">';
+    for (var i = 0; i < tabs.length; i++) {
+      var tb = tabs[i];
+      tabsHtml += '<button type="button" class="pwu-tab' + (activeTab === tb.id ? " is-active" : "") + '" data-tab="' + tb.id + '">' + tb.label + '</button>';
+    }
+    tabsHtml += '</div>';
+
+    var settingsHtml = "";
+    if (prefs.showSettings) {
+      settingsHtml = '<div class="pwu-settings">' +
+        '<div class="pwu-set-row">' +
+          '<div class="pwu-set-grp">' +
+            '<span class="pwu-set-lbl">顶栏位置</span>' +
+            '<div class="pwu-seg">' +
+              '<button type="button" data-pos="left" class="' + (prefs.pos === "left" ? "is-on" : "") + '">靠左</button>' +
+              '<button type="button" data-pos="center" class="' + (prefs.pos === "center" ? "is-on" : "") + '">居中</button>' +
+              '<button type="button" data-pos="right" class="' + (prefs.pos === "right" ? "is-on" : "") + '">中右</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="pwu-set-grp">' +
+            '<span class="pwu-set-lbl">胶囊样式</span>' +
+            '<div class="pwu-seg">' +
+              '<button type="button" data-compact="0" class="' + (!prefs.compact ? "is-on" : "") + '">标准胶囊</button>' +
+              '<button type="button" data-compact="1" class="' + (prefs.compact ? "is-on" : "") + '">极简图标</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="pwu-set-row">' +
+          '<span class="pwu-set-lbl">胶囊显示项</span>' +
+          '<div class="pwu-chk-row">' +
+            (agyAvail ? '<button type="button" class="pwu-chip-btn ' + (prefs.showAgy ? "is-on" : "") + '" data-toggle="showAgy">AGY 配额</button>' : '') +
+            '<button type="button" class="pwu-chip-btn ' + (prefs.showPi ? "is-on" : "") + '" data-toggle="showPi">Pi 会话</button>' +
+            (magAvail ? '<button type="button" class="pwu-chip-btn ' + (prefs.showMagpie ? "is-on" : "") + '" data-toggle="showMagpie">Magpie 今日</button>' : '') +
+            '<button type="button" class="pwu-chip-btn ' + (prefs.hideNativeStats ? "is-on" : "") + '" data-toggle="hideNativeStats">隐藏原右上角统计</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }
+
+    var bodyHtml = "";
+    if (activeTab === "agy") bodyHtml = renderAgyTab();
+    else if (activeTab === "pi") bodyHtml = renderPiTab();
+    else if (activeTab === "magpie") bodyHtml = renderMagpieTab();
+    else bodyHtml = renderOverviewTab();
+
+    return '<div class="pwu-head">' +
+        '<div class="pwu-title-wrap">' +
+          svgGaugeIcon() +
+          '<span class="pwu-title">用量总览</span>' +
+          '<span class="pwu-age">' + esc(ageStr) + '</span>' +
+        '</div>' +
+        tabsHtml +
+        '<div class="pwu-actions">' +
+          '<button type="button" class="pwu-icon-btn" data-action="refresh" title="立即刷新数据" aria-label="刷新">' +
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>' +
+          '</button>' +
+          '<button type="button" class="pwu-icon-btn ' + (prefs.showSettings ? "is-active" : "") + '" data-action="settings" title="位置与显示开关" aria-label="开关与位置">' +
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.4 1.15H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>' +
+          '</button>' +
+          '<button type="button" class="pwu-icon-btn" data-action="close" title="关闭 (Esc)" aria-label="关闭">' +
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
+          '</button>' +
+        '</div>' +
+      '</div>' +
+      settingsHtml +
+      '<div class="pwu-body">' + bodyHtml + '</div>';
+  }
+
+  // ── 挂载与定位 ─────────────────────────────────────────────
+  function applyRootFlags() {
+    var has = document.documentElement.classList.contains("pwusage-hide-native");
+    if (prefs.hideNativeStats && !has) document.documentElement.classList.add("pwusage-hide-native");
+    else if (!prefs.hideNativeStats && has) document.documentElement.classList.remove("pwusage-hide-native");
+  }
+
+  function ensurePopover() {
+    var pop = document.getElementById("pwusage-popover");
+    if (pop) return pop;
+    pop = document.createElement("div");
+    pop.id = "pwusage-popover";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", "用量总览");
+
+    pop.addEventListener("click", function (ev) {
+      var target = ev.target;
+      if (!target || !target.closest) return;
+
+      var tabBtn = target.closest("[data-tab]");
+      if (tabBtn) {
+        prefs.tab = tabBtn.getAttribute("data-tab") || "overview";
+        savePrefs();
+        if (prefs.tab === "pi") fetchPiStats(false);
+        renderAll();
+        return;
+      }
+
+      var jumpBtn = target.closest("[data-jump-tab]");
+      if (jumpBtn) {
+        prefs.tab = jumpBtn.getAttribute("data-jump-tab") || "overview";
+        var mf = jumpBtn.getAttribute("data-magpie-filter");
+        if (mf) prefs.magpieFilter = mf;
+        savePrefs();
+        renderAll();
+        return;
+      }
+
+      var actBtn = target.closest("[data-action]");
+      if (actBtn) {
+        var act = actBtn.getAttribute("data-action");
+        if (act === "close") setOpen(false);
+        else if (act === "settings") { prefs.showSettings = !prefs.showSettings; savePrefs(); renderAll(); }
+        else if (act === "refresh") refreshAll(true);
+        return;
+      }
+
+      var posBtn = target.closest("[data-pos]");
+      if (posBtn) {
+        prefs.pos = posBtn.getAttribute("data-pos") || "right";
+        savePrefs();
+        renderAll();
+        positionPopover();
+        return;
+      }
+
+      var cmpBtn = target.closest("[data-compact]");
+      if (cmpBtn) {
+        prefs.compact = cmpBtn.getAttribute("data-compact") === "1";
+        savePrefs();
+        renderAll();
+        positionPopover();
+        return;
+      }
+
+      var togBtn = target.closest("[data-toggle]");
+      if (togBtn) {
+        var key = togBtn.getAttribute("data-toggle");
+        if (key in prefs) {
+          prefs[key] = !prefs[key];
+          savePrefs();
+          applyRootFlags();
+          renderAll();
+          positionPopover();
+        }
+        return;
+      }
+
+      var mfBtn = target.closest("[data-magpie-filter]");
+      if (mfBtn) {
+        prefs.magpieFilter = mfBtn.getAttribute("data-magpie-filter") || "active";
+        savePrefs();
+        renderAll();
+        return;
+      }
+
+      var barEl = target.closest("[data-chart][data-idx]");
+      if (barEl) {
+        var cKind = barEl.getAttribute("data-chart");
+        var idx = Number(barEl.getAttribute("data-idx"));
+        if (cKind === "magpie") state.hoverDayIdx = idx;
+        else if (cKind === "pi") state.hoverPiIdx = idx;
+        renderAll();
+        return;
+      }
+
+      var sessBtn = target.closest("[data-open-session]");
+      if (sessBtn) {
+        var sid = sessBtn.getAttribute("data-open-session");
+        if (sid) {
+          setOpen(false);
+          try {
+            var u = new URL(location.href);
+            u.searchParams.set("session", sid);
+            location.href = u.toString();
+          } catch (e) {}
+        }
+      }
+    });
+
+    pop.addEventListener("mousemove", function (ev) {
+      var barEl = ev.target && ev.target.closest ? ev.target.closest("[data-chart][data-idx]") : null;
+      if (!barEl) return;
+      var cKind = barEl.getAttribute("data-chart");
+      var idx = Number(barEl.getAttribute("data-idx"));
+      if (cKind === "magpie" && state.hoverDayIdx !== idx) {
+        state.hoverDayIdx = idx;
+        var days = (state.snapshot && state.snapshot.magpie && state.snapshot.magpie.daily_7d) || [];
+        var tip = document.getElementById("pwu-mag-tip");
+        if (tip && days[idx]) {
+          var d = days[idx];
+          tip.textContent = d.date + " · " + fmtNum(d.requests) + " 次 · 总计 " + fmtTok(d.total) + " (缓存读 " + fmtTokEn(d.cache_read) + ")";
+        }
+      } else if (cKind === "pi" && state.hoverPiIdx !== idx) {
+        state.hoverPiIdx = idx;
+        var agg = computePiAggregate();
+        var ptip = document.getElementById("pwu-pi-tip");
+        if (ptip && agg.days[idx]) {
+          var pd = agg.days[idx];
+          ptip.textContent = pd.date + " · " + pd.sessions + " 个会话 · 总计 " + fmtTok(pd.total) + " · 花费 " + fmtCost(pd.cost);
+        }
+      }
+    });
+
+    document.body.appendChild(pop);
+    return pop;
+  }
+
+  function positionPopover() {
+    if (!state.open) return;
+    var pop = document.getElementById("pwusage-popover");
+    var pill = document.getElementById("pwusage-pill");
+    if (!pop || !pill) return;
+
+    var vw = window.innerWidth;
+    var rect = pill.getBoundingClientRect();
+    var top = Math.max(8, Math.round(rect.bottom + 6));
+    pop.style.top = top + "px";
+
+    if (vw <= 640) {
+      pop.style.left = "8px";
+      pop.style.right = "8px";
+      pop.style.width = "auto";
+      return;
+    }
+
+    var pw = Math.min(680, vw - 16);
+    pop.style.width = pw + "px";
+    pop.style.right = "auto";
+    var left;
+    if (prefs.pos === "left") left = rect.left;
+    else if (prefs.pos === "center") left = rect.left + rect.width / 2 - pw / 2;
+    else left = rect.right - pw;
+    left = Math.max(8, Math.min(vw - pw - 8, Math.round(left)));
+    pop.style.left = left + "px";
+  }
+
+  function setOpen(next) {
+    state.open = !!next;
+    var pill = document.getElementById("pwusage-pill");
+    var pop = ensurePopover();
+    if (pill) {
+      pill.classList.toggle("is-open", state.open);
+      pill.setAttribute("aria-expanded", state.open ? "true" : "false");
+    }
+    pop.classList.toggle("is-open", state.open);
+    if (state.open) {
+      refreshAll(false);
+      renderAll();
+      positionPopover();
+    }
+  }
+
+  function findHeaderMount() {
+    var fileBtns = document.querySelectorAll('button[aria-controls="file-panel"]');
+    var desktopBar = null;
+    var desktopFileBtn = null;
+    var mobileBar = null;
+    var mobileFileBtn = null;
+
+    for (var i = 0; i < fileBtns.length; i++) {
+      var fb = fileBtns[i];
+      if (fb.closest("#file-panel") || fb.classList.contains("file-panel-expand-button")) continue;
+      var r = fb.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      var mob = fb.closest('[data-mobile-toolbar="true"]');
+      if (mob) {
+        if (!mobileBar) {
+          mobileBar = mob;
+          mobileFileBtn = fb;
+        }
+      } else if (fb.parentElement && !desktopBar) {
+        desktopBar = fb.parentElement;
+        desktopFileBtn = fb;
+      }
+    }
+
+    if (desktopBar && desktopFileBtn) {
+      var anchor = desktopFileBtn;
+      var kids = desktopBar.children;
+      for (var k = 0; k < kids.length; k++) {
+        var ch = kids[k];
+        if (ch.id === "pwusage-slot") continue;
+        var al = ch.getAttribute("aria-label") || "";
+        var ttl = ch.getAttribute("title") || "";
+        if (al === "Debug" || al === "调试" || ttl === "Debug" || ttl === "调试" ||
+            (ch.tagName === "BUTTON" && ch.style && ch.style.marginLeft === "auto")) {
+          anchor = ch;
+          break;
+        }
+      }
+      return { bar: desktopBar, anchor: anchor, mobile: false };
+    }
+
+    if (mobileBar && mobileFileBtn) {
+      return { bar: mobileBar, anchor: mobileFileBtn, mobile: true };
+    }
+    return null;
+  }
+
+  function ensureSlot() {
+    var target = findHeaderMount();
+    if (!target) return null;
+    var slot = document.getElementById("pwusage-slot");
+    if (!slot) {
+      slot = document.createElement("div");
+      slot.id = "pwusage-slot";
+      var pill = document.createElement("button");
+      pill.id = "pwusage-pill";
+      pill.type = "button";
+      pill.setAttribute("aria-haspopup", "dialog");
+      pill.setAttribute("aria-expanded", state.open ? "true" : "false");
+      pill.title = "点击查看 AGY 配额 / Pi 会话 / Magpie 全量用量";
+      pill.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        setOpen(!state.open);
+      });
+      slot.appendChild(pill);
+    }
+
+    var nextCls = target.mobile ? "pwu-mobile" : ("pwu-pos-" + prefs.pos);
+    if (slot.className !== nextCls) slot.className = nextCls;
+    if (slot.parentElement !== target.bar || slot.nextElementSibling !== target.anchor) {
+      target.bar.insertBefore(slot, target.anchor);
+    }
+    return slot;
+  }
+
+  function renderAll(forcePop) {
+    injectStyles();
+    applyRootFlags();
+    var nativeBtn = findNativeStatsButton();
+    var liveTitle = nativeBtn ? (nativeBtn.getAttribute("title") || "") : "";
+    var liveChanged = liveTitle !== state.lastLiveTitle;
+    state.lastLiveTitle = liveTitle;
+    state.liveCurrent = readLiveNativeStats();
+
+    var slot = ensureSlot();
+    if (slot) {
+      var pill = document.getElementById("pwusage-pill");
+      if (pill) {
+        var isMob = slot.classList.contains("pwu-mobile");
+        var nextPill = renderPillHtml(isMob);
+        if (nextPill !== state.lastPillHtml) {
+          pill.innerHTML = nextPill;
+          state.lastPillHtml = nextPill;
+        }
+        pill.classList.toggle("is-open", state.open);
+      }
+    }
+
+    if (state.open && (forcePop !== false || liveChanged)) {
+      var pop = ensurePopover();
+      var nextPop = renderPopoverHtml();
+      if (nextPop !== state.lastPopHtml) {
+        var body = pop.querySelector(".pwu-body");
+        var scrollTop = body ? body.scrollTop : 0;
+        pop.innerHTML = nextPop;
+        state.lastPopHtml = nextPop;
+        var newBody = pop.querySelector(".pwu-body");
+        if (newBody && scrollTop) newBody.scrollTop = scrollTop;
+      }
+      positionPopover();
+    }
+  }
+
+  // ── 事件绑定与路由/DOM 监听 ─────────────────────────────────
+  var mountQueued = false;
+  function scheduleSync(forcePop) {
+    if (mountQueued) return;
+    mountQueued = true;
+    requestAnimationFrame(function () {
+      mountQueued = false;
+      var newSid = getSidFromUrl();
+      if (newSid !== state.currentSid) {
+        state.currentSid = newSid;
+        if (newSid) fetchCurrentSessionOnly(newSid);
+      }
+      renderAll(!!forcePop);
+    });
+  }
+
+  function hookHistory() {
+    var origPush = history.pushState;
+    var origReplace = history.replaceState;
+    history.pushState = function () {
+      var ret = origPush.apply(this, arguments);
+      scheduleSync();
+      return ret;
+    };
+    history.replaceState = function () {
+      var ret = origReplace.apply(this, arguments);
+      scheduleSync();
+      return ret;
+    };
+    window.addEventListener("popstate", scheduleSync);
+  }
+
+  function start() {
+    injectStyles();
+    applyRootFlags();
+    state.currentSid = getSidFromUrl();
+    hookHistory();
+
+    document.addEventListener("pointerdown", function (ev) {
+      if (!state.open) return;
+      var pop = document.getElementById("pwusage-popover");
+      var pill = document.getElementById("pwusage-pill");
+      if (pop && pop.contains(ev.target)) return;
+      if (pill && pill.contains(ev.target)) return;
+      setOpen(false);
+    });
+
+    // 捕获阶段拦截：面板打开时 Esc 只关面板，不能冒泡给 pi-web（否则会触发 abort 中止正在输出的会话）
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && state.open) {
+        setOpen(false);
+        ev.stopImmediatePropagation();
+        ev.preventDefault();
+      }
+    }, true);
+
+    window.addEventListener("resize", function () {
+      scheduleSync();
+      if (state.open) positionPopover();
+    });
+
+    var obs = new MutationObserver(function (mutations) {
+      var needSync = false;
+      for (var i = 0; i < mutations.length; i++) {
+        var m = mutations[i];
+        var t = m.target;
+        if (t && t.closest && (t.closest("#pwusage-slot") || t.closest("#pwusage-popover"))) {
+          continue;
+        }
+        if (m.type === "attributes") {
+          if (t === document.documentElement || (t && t.getAttribute && t.getAttribute("data-pwusage-native-stats") === "1")) {
+            needSync = true;
+            break;
+          }
+          continue;
+        }
+        var slot = document.getElementById("pwusage-slot");
+        if (!slot || !slot.isConnected || !findNativeStatsButton()) {
+          needSync = true;
+          break;
+        }
+      }
+      if (needSync) scheduleSync(false);
+    });
+    obs.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["title", "data-theme", "class"]
+    });
+
+    scheduleSync();
+    refreshAll(true);
+    setInterval(function () {
+      fetchSnapshot();
+      if (state.open) fetchPiStats(true);
+    }, POLL_MS);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start, { once: true });
+  } else {
+    start();
+  }
+})();
+/* @pi-web-usage-html-end */</script><script>/* pi-web 界面中文化 —— 由 Service Worker 注入，不依赖 pi-web 构建产物。
+ *
+ * 主副本在 ~/.pi/agent/cn-assets/pi-web-zh.js
+ * pi-web 里的 public/pi-web-zh.js 是复制品，npm 升级后跑
+ *   python3 ~/.pi/agent/.cn-patches/apply.py
+ * 重建。
+ *
+ * 加词：往 WORDS 里加一行，改完重新跑 apply.py。
+ * 找漏网的英文：地址栏加 ?zh=collect 打开页面，右上角会出现收集面板。
+ */
+(function () {
+  "use strict";
+  if (window.__piWebZh) return;
+  window.__piWebZh = true;
+
+  // ── 词表：页面上的英文原文 → 中文 ──────────────────────────────
+  // 只做「整段完全相等」匹配，不做子串替换，避免把聊天正文和代码改坏。
+  var WORDS = {
+    "Draft a goal": "起草目标",
+    "Draft a Sisyphus goal": "起草 Sisyphus 目标",
+    "Start a goal directly": "直接开始目标",
+    "Start Sisyphus directly": "直接开始 Sisyphus",
+    "Revise the goal": "修改目标",
+    "Pause the goal": "暂停目标",
+    "Resume the goal": "继续目标",
+    "Clear the goal": "清除目标",
+    "List goals": "列出目标",
+    "Show goal status": "查看目标状态",
+    "Refresh goal state": "刷新目标状态",
+    "Recover goal files": "恢复目标文件",
+    "Focus a goal": "聚焦某个目标",
+    "Unfocus the goal": "取消聚焦",
+    "Goal settings": "目标设置",
+    "Cancel a draft": "取消草稿",
+    "Start a guided goal with confirmation.": "通过引导创建目标，需确认。",
+    "Draft an ordered, persistent goal.": "起草带顺序的持久目标。",
+    "Create a goal immediately from the supplied objective.": "按给定目标立即创建。",
+    "Create an ordered goal immediately.": "立即创建带顺序的目标。",
+    "Revise the objective or budget, with confirmation.": "修改目标或预算，需确认。",
+    "Pause the goal and stop the current turn.": "暂停目标并停止当前回合。",
+    "Continue and renew the autonomous run allowance.": "继续，并重置自动运行额度。",
+    "Archive the goal after confirmation.": "确认后归档目标。",
+    "Show the open goals in this project.": "显示本项目未完成的目标。",
+    "Show progress; accepts verbose and health.": "查看进度；支持 verbose 和 health。",
+    "Read goal files and settings again.": "重新读取目标文件与设置。",
+    "Inspect recovery information; repair requires confirmation.": "查看恢复信息；修复需确认。",
+    "Choose the goal this session works on.": "选择本会话处理的目标。",
+    "Detach this session, leaving the shared goal open.": "脱离本会话，共享目标保持打开。",
+    "Open settings. /goal-settings always remains available.": "打开设置。/goal-settings 始终可用。",
+    "Cancel the guided draft without creating a goal.": "取消引导草稿，不创建目标。",
+    "Continue a side conversation in a focused BTW modal. Add --save to also persist a visible note.": "在专注的 BTW 弹窗里继续旁支对话。加 --save 还会存成一条可见笔记。",
+    "Alias for /btw: continue a side conversation in a focused BTW modal.": "/btw 的别名：在专注的 BTW 弹窗里继续旁支对话。",
+    "Start or continue a contextless BTW tangent in the focused BTW modal.": "在专注的 BTW 弹窗里开始或继续一条不带上下文的旁支话题。",
+    "Ask a read-only side question: inherits main-session context but exposes only read/grep/find/ls tools.": "提一个只读的旁支问题：继承主会话上下文，但只能用 read/grep/find/ls 工具。",
+    "Start a fresh BTW thread with main-session context. Optionally ask the first question immediately.": "带主会话上下文开一条新的 BTW 线程。可以顺带把第一个问题也问了。",
+    "Dismiss the BTW modal/widget and clear the current thread.": "关掉 BTW 弹窗/挂件并清空当前线程。",
+    "Inject the full BTW thread into the main agent as a user message.": "把整条 BTW 线程作为用户消息注入主智能体。",
+    "Summarize the BTW thread, then inject the summary into the main agent.": "先总结 BTW 线程，再把摘要注入主智能体。",
+    "Show, set, or clear the BTW-only model override.": "查看、设置或清除仅对 BTW 生效的模型覆盖。",
+    "Show, set, or clear the BTW-only thinking override.": "查看、设置或清除仅对 BTW 生效的思考等级覆盖。",
+    "Show ACP context-compression status for this session": "查看本会话的 ACP 上下文压缩状态",
+    "Prompt-cache reconciliation for this session (same report as the acp_cache tool). Usage: /acp-cache [full]": "本会话的提示缓存核对（与 acp_cache 工具同一份报告）。用法：/acp-cache [full]",
+    "Inspect acp_delegate sub-agent runs: live list + transcript overlay (TUI), text snapshot elsewhere.": "查看 acp_delegate 子智能体运行：实时列表加转录浮层（终端），其他地方给文本快照。",
+    "Persistent rules for this session (same ops as the acp_rule tool). Usage: /acp-rule [text to record] | /acp-rule remove <id> | /acp-rule clear": "本会话的常驻规则（与 acp_rule 工具同一套操作）。用法：/acp-rule [要记录的文本] | /acp-rule remove <id> | /acp-rule clear",
+    "Start a tracked shell command: /bg [--survive-reload] [--agent] [--name \"Task name\"] <command>": "启动一个受跟踪的 shell 命令：/bg [--survive-reload] [--agent] [--name \"任务名\"] <命令>",
+    "Clear finished background task footer notices": "清除已完成后台任务的底部提示",
+    "Open the background task manager UI": "打开后台任务管理界面",
+    "Open the Claude-like background task manager UI": "打开类 Claude 的后台任务管理界面",
+    "Show how to update pi-background-tasks to the latest published version": "查看如何把 pi-background-tasks 更新到最新发布版",
+    "List running and recent background tasks": "列出运行中和最近的后台任务",
+    "Stop a running background task: /kill <id>": "停止运行中的后台任务：/kill <id>",
+    "Show bounded output from a background task: /logs <id> [maxBytes]": "查看后台任务的有界输出：/logs <id> [maxBytes]",
+    "Show or set Claude cache retention for this session (short, long, default)": "查看或设置本会话的 Claude 缓存保留时长（short / long / default）",
+    "Run context-mode diagnostics": "运行 context-mode 诊断",
+    "Show context-mode session statistics": "查看 context-mode 会话统计",
+    "Toggle or configure the search curator workflow": "开关或配置搜索策展流程",
+    "Open web search curator": "打开网页搜索策展",
+    "Browse stored web search results": "浏览已保存的网页搜索结果",
+    "Start fixed-purpose Fusion reason in the background and return immediately.": "在后台启动固定用途的 Fusion 推理，立刻返回。",
+    "Show the active Google account for Gemini Web": "查看 Gemini Web 当前使用的 Google 账号",
+    "Goal resumed; autonomous allowance renewed.": "目标已继续；自动运行额度已重置。",
+    "Stopped while MCP servers were connecting; the message was not sent.": "MCP 服务还在连接时已停止，消息未发送。",
+    "New": "新建",
+    "Tools": "工具",
+    "FILES": "文件",
+    "Send": "发送",
+    "configured": "已配置",
+    "Message… Type / for commands, @ for files": "输入消息… 敲 / 看命令，敲 @ 找文件",
+    "Message... Type / for commands, @ for files": "输入消息… 敲 / 看命令，敲 @ 找文件",
+    "Loading...": "加载中…",
+    "Loading files...": "正在加载文件…",
+    "Select project…": "选择项目…",
+    "Models": "模型",
+    "Skills": "技能",
+    "Settings": "设置",
+    "Get Started": "开始使用",
+    "Select a project directory from the sidebar": "从侧边栏选择一个项目目录",
+    "Open Settings at the bottom, then choose Models": "打开底部的设置，然后选择模型",
+    "No file open": "没有打开的文件",
+    "Open another project…": "打开其他项目…",
+    "Worktrees...": "工作树…",
+    "Full history": "完整历史",
+    "Generate title": "生成标题",
+    "System": "系统",
+    "Compact": "压缩",
+    "Tab / Enter": "Tab / 回车",
+    "Built-in": "内置",
+    "Extensions": "扩展",
+    "Prompts": "提示词",
+    "dormant": "休眠",
+    "Toggle automatic context compaction in settings": "在设置里开关自动上下文压缩",
+    "Clone the current branch into a new session": "把当前分支克隆到新会话",
+    "Compress context, optionally with instructions": "压缩上下文，可附带说明",
+    "Copy the last assistant message": "复制上一条助手消息",
+    "Set the session display name": "设置会话显示名称",
+    "Reload extensions, skills, prompts, and tools": "重新加载扩展、技能、提示词和工具",
+    "Show session message, token, and cost stats": "查看会话的消息、token 和花费统计",
+    "Manage MCP servers: sign in, reconnect, enable or disable, and change exposure": "管理 MCP 服务：登录、重连、启用/禁用、调整暴露范围",
+    "Toggle ADHD-friendly output for this session": "开关本会话的 ADHD 友好输出",
+    "Cancel the in-progress guided draft without creating or modifying a goal.": "取消进行中的引导草稿，不创建也不修改目标。",
+    "Archive the current goal after confirmation (user-owned abandonment).": "确认后归档当前目标（用户主动放弃）。",
+    "Create and start a regular goal immediately, without drafting.": "不经草稿，立即创建并启动一个普通目标。",
+    "Choose which open goal this session focuses on.": "选择本会话聚焦哪个未完成目标。",
+    "List all open goals and the current focus.": "列出所有未完成目标和当前焦点。",
+    "Pause the currently running goal and stop its turn.": "暂停正在运行的目标并停止当前回合。",
+    "Continue now and renew the configured autonomous-run allowance.": "立即继续，并重置配置的自动运行额度。",
+    "Goal settings and controls; accepts controls for commands, keys and pause order.": "目标设置与控制；可配置命令、按键和暂停顺序。",
+    "Show the unified goal dashboard (read-only). Append \"verbose\" for full detail or \"health\" for storage/runtime checks.": "显示统一的目标面板（只读）。加 \"verbose\" 看完整细节，加 \"health\" 做存储/运行检查。",
+    "Revise the current goal or its token budget with confirmation.": "修改当前目标或其 token 预算，需确认。",
+    "Stop focusing the current goal (session only; goal stays open).": "停止聚焦当前目标（仅本会话；目标保持打开）。",
+    "Draft a regular goal with clarification, task planning, and confirmation.": "起草一个普通目标，含澄清、任务规划和确认。",
+    "Draft a Sisyphus goal with clarification, task planning, and confirmation.": "起草一个 Sisyphus 目标，含澄清、任务规划和确认。",
+    "Create and start a Sisyphus goal immediately, without drafting.": "不经草稿，立即创建并启动一个 Sisyphus 目标。",
+    "Compare two or more options side by side, recommend one, and let the reader pick in the page": "并排对比两个以上选项，给出推荐，让读者在页面上自己选",
+    "Generate a visual diff review for code changes, with each fix to accept or leave in the page": "为代码改动生成可视化 diff 评审，每个修复都能在页面上选择接受或保留",
+    "Verify a generated document against actual code and git history": "对照实际代码和 git 历史核验生成的文档",
+    "Generate a slide deck as a self-contained HTML page": "生成一份自包含 HTML 的幻灯片",
+    "Generate a narrated MP4 explainer, or record a walkthrough of a live web app": "生成带解说的 MP4 讲解视频，或录制真实网页应用的操作演示",
+    "Generate an interactive visual implementation plan the reader can answer in place": "生成可交互的可视化实施方案，读者能就地作答",
+    "Generate a figure-first HTML page for any topic and open it in the browser": "为任意主题生成以图为主的 HTML 页面并在浏览器打开",
+    "Compare an implementation plan against the current codebase, with each fix to accept or reject in the page": "把实施方案与当前代码库对照，每个修复都能在页面上接受或拒绝",
+    "Generate a visual project recap for context switching": "生成可视化项目回顾，便于切换上下文",
+    "Use when searching or replacing code patterns - use ast-grep instead of text search for semantic accuracy": "搜索或替换代码模式时使用 —— 用 ast-grep 而非文本搜索，语义更准",
+    "Use when writing a new pi-lens ast-grep rule YAML file — covers schema, drop path, gotchas, and NAPI runner constraints": "编写新的 pi-lens ast-grep 规则 YAML 时使用 —— 涵盖 schema、drop 路径、坑点和 NAPI runner 限制",
+    "Ask which skill or flow fits your situation. A router over the skills in this repo.": "问哪个技能或流程适合你的处境。这是对本仓库技能的路由器。",
+    "A relentless interview to sharpen a plan or design.": "用一连串追问把方案或设计磨得更利。",
+    "A relentless interview to sharpen a plan or design, which also creates docs (ADR's and glossary) as we go.": "用一连串追问磨方案，同时顺手产出文档（ADR 和术语表）。",
+    "Compact the current conversation into a handoff document for another agent to pick up.": "把当前对话压缩成交接文档，供另一个智能体接手。",
+    "Implement a piece of work based on a spec or set of tickets.": "按规格或一组工单实现一项工作。",
+    "Teach the user a new skill or concept, within this workspace.": "在本工作区内教用户一项新技能或概念。",
+    "Writing, exploit; assemble raw material into a journey of beats, grounding each term before a beat leans on it.": "写作·收敛：把素材组装成一段段推进的节拍，每个术语先立住再往下走。",
+    "Writing, explore: mine raw fragments, no structure yet.": "写作·发散：先挖原始碎片，还不要结构。",
+    "Writing, exploit: shape raw material into an article, paragraph by paragraph.": "写作·收敛：把素材塑造成文章，一段一段来。",
+    "Change model": "切换模型",
+    "Close": "关闭",
+    "Command completed": "命令完成",
+    "Command failed": "命令失败",
+    "Compacted context": "已压缩上下文",
+    "Connection lost": "连接断开",
+    "Copied last assistant message": "已复制上一条助手消息",
+    "Custom": "自定义",
+    "Custom agent": "自定义智能体",
+    "Default": "默认",
+    "Disabled": "已禁用",
+    "Dismiss": "忽略",
+    "Display name": "显示名称",
+    "API Key": "API 密钥",
+    "Base URL": "基础地址",
+    "Cloned current session branch": "已克隆当前会话分支",
+    "Cannot clone an empty or unsaved session": "空会话或未保存的会话无法克隆",
+    "Cannot clone while the session is running": "会话运行中无法克隆",
+    "Failed to allow the linked folder": "允许关联文件夹失败",
+    "Failed to load audio": "音频加载失败",
+    "Failed to load files": "文件加载失败",
+    "Files": "文件",
+    "Loading commands...": "正在加载命令…",
+    "Loading commands…": "正在加载命令…",
+    "web v": "网页版 v",
+    "Read-only storage/recovery report (malformed goal files, malformed ledger lines, stale locks, orphaned snapshot data). Append \"repair\" to remove stale locks and refresh the pool snapshot after confirmation (with backup).": "只读的存储与恢复报告（目标文件损坏、账本行损坏、锁过期、快照数据失联）。加 \"repair\" 参数，确认后会清除过期锁并刷新池快照（先备份）。",
+    "Re-read goal storage caches (pool, ledger, settings) from disk and report what changed. Picks up external edits to .pi files — no file watchers needed.": "从磁盘重新读取目标存储缓存（池、账本、设置）并报告变化。能捕获对 .pi 文件的外部修改 —— 不需要文件监听。",
+    "Anti-slop frontend skill for landing pages, portfolios, and redesigns. The agent reads the brief, infers the right design direction, and ships interfaces that do not look templated. Real design systems when applicable, audit-first on redesigns, strict pre-flight check.": "落地页、作品集与改版的前端设计技能，拒绝模板化。代理读需求后自己判断设计方向，交付不像套模板的界面。该用真设计系统时就用，改版先审计，动手前严格自检。",
+    "Automate websites the user is logged into, using TinyFish Browser Context Profiles and Vault credentials. Use when a task needs a signed-in session — internal dashboards, SaaS apps, admin panels, account pages — or when a run hits a login wall, or when the user mentions a saved profile.": "用 TinyFish 的浏览器上下文配置和凭据库，自动化用户已登录的网站。任务需要登录态时使用——内部看板、SaaS 应用、管理后台、账户页面——或者流程撞上登录墙、用户提到存好的配置档时也用。",
+    "Brand voice, visual identity, messaging frameworks, asset management, brand consistency. Activate for branded content, tone of voice, marketing assets, brand compliance, style guides.": "品牌语气、视觉识别、信息框架、素材管理与品牌一致性。做品牌内容、语气把控、营销素材、品牌合规、风格指南时启用。",
+    "Build a throwaway prototype to answer a design question. Use when the user wants to sanity-check whether a state model or logic feels right, or explore what a UI should look like.": "做一次性原型来回答设计问题。想验证某个状态模型或逻辑是否顺手，或者想先看看界面长什么样时使用。",
+    "Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or editing a GLOSSARY.md, or recording or editing an ADR.": "建立并打磨项目的领域模型。讨论代码库术语、编写或修改 GLOSSARY.md、记录或修改 ADR 时使用。",
+    "Configure this repo for the engineering skills: set up its issue tracker, triage label vocabulary, and domain doc layout. Run once before first use of the other engineering skills.": "为工程类技能配置本仓库：设置 issue 追踪、分诊标签词表和领域文档布局。首次使用其他工程技能前先跑一次。",
+    "Create a remote stealth Chrome session with TinyFish and control it over CDP. Use when the task needs programmatic browser control from code — writing or running Playwright, Puppeteer, or Selenium scripts against a hosted browser — rather than a natural-language automation goal.": "用 TinyFish 起一个远程隐身 Chrome 会话，通过 CDP 控制。任务要用代码驱动浏览器时使用——对托管浏览器编写或运行 Playwright、Puppeteer、Selenium 脚本——而不是用自然语言描述自动化目标。",
+    "Create exercise directory structures with sections, problems, solutions, and explainers that pass linting. Use when user wants to scaffold exercises, create exercise stubs, or set up a new course section.": "生成能通过检查的练习目录结构，含小节、题目、解答和讲解。要搭建练习骨架、建题目存根、或者开新课程小节时使用。",
+    "Create precise SVG technical diagrams, export PNG or offline HTML, and animate supported semantic SVGs to GIF. Use for architecture, UML, agent, cloud or workflow diagrams; not photos, raster art or statistical charts.": "画精确的 SVG 技术图，可导出 PNG 或离线 HTML，也能把支持的语义化 SVG 做成 GIF 动画。用于架构图、UML、智能体、云服务或流程图；不用于照片、位图或统计图表。",
+    "Create strategic HTML presentations with Chart.js, design tokens, responsive layouts, copywriting formulas, and contextual slide strategies.": "制作有策略的 HTML 演示稿，用 Chart.js、设计变量、自适应布局、文案公式和分场景的幻灯片策略。",
+    "Create/edit parametric CAD models, organize CAD projects, export STEP/STL/3MF/GLB files, resolve prompt references, and measure geometry with cadgen.": "用 cadgen 创建和修改参数化 CAD 模型、整理 CAD 项目、导出 STEP/STL/3MF/GLB 文件、解析提示词引用、测量几何尺寸。",
+    "Diagnosis loop for hard bugs and performance regressions. Use when the user says \"diagnose\"/\"debug this\", or reports something broken/throwing/failing/slow.": "疑难缺陷和性能退化的诊断流程。用户说「诊断」「调试这个」，或者反馈哪里坏了、报错、失败、变慢时使用。",
+    "Dry-run, upload, and cautiously initiate local Bambu Lab print jobs from validated plain `.gcode`, using Bambu LAN FTPS/MQTT handoffs.": "从校验过的纯 `.gcode` 演练、上传并谨慎启动本地拓竹打印任务，走拓竹的局域网 FTPS/MQTT 交接。",
+    "Freestyle docs reference: when to use Freestyle VMs, plus VMs, snapshots, networking, domains, identities and sandbox workflows. Use whenever the user asks about Freestyle or is choosing where to run agent workloads. Index: https://www.freestyle.sh/docs/llms.txt": "Freestyle 文档参考：什么时候该用 Freestyle 虚拟机，以及虚拟机、快照、网络、域名、身份和沙箱流程。用户问起 Freestyle 或正在挑智能体工作负载跑在哪时使用。索引：https://www.freestyle.sh/docs/llms.txt",
+    "Generate self-contained HTML visual explanations for systems, code changes, plans, data, and technical concepts. Use for diagrams, architecture overviews, diff or plan reviews, project recaps, comparison tables, slide decks, animated explainers, narrated MP4 videos, and other visual explanations.": "生成自包含的 HTML 可视化讲解，覆盖系统、代码改动、计划、数据和技术概念。用于图表、架构总览、diff 或方案评审、项目复盘、对比表、幻灯片、动画讲解、带旁白的 MP4 视频和其他可视化讲解。",
+    "Generate, inspect, dry-run, and statically validate plain FDM `.gcode` from 3D mesh files by orchestrating real slicer CLIs. Use when Codex needs to slice `.stl`, `.obj`, unsliced `.3mf`, `.ply`, `.glb`, or `.gltf` into printer-profiled G-code, discover local slicer backends, inspect whether a mesh is slice-ready, or validate generated G-code before any printer-specific handoff.": "编排真实切片器的命令行，从 3D 网格文件生成、检查、演练并静态校验 FDM 的纯 `.gcode`。需要把 `.stl`、`.obj`、未切片的 `.3mf`、`.ply`、`.glb`、`.gltf` 切成带打印机配置的 G-code，查找本地切片后端，判断网格能不能切，或者在交给具体打印机之前校验生成的 G-code 时使用。",
+    "Goal-driven browser automation with TinyFish. Use when a task needs a real browser to act on a site — clicking, filling and submitting forms, navigating multi-step flows, working through pagination, or extracting data that only appears after interaction.": "用 TinyFish 做目标驱动的浏览器自动化。任务需要真浏览器操作站点时使用——点击、填表提交、走多步流程、翻页、或者提取交互后才出现的数据。",
+    "Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, or uses any 'grill' trigger phrases.": "对一个计划、决定或想法穷追不舍地追问。用户想压力测试自己的思路，或者用了「拷问」类触发词时使用。",
+    "Helps you use the /btw side-conversation workflow effectively. Use when you want to think in parallel, ask side questions without interrupting ongoing work, or inject a side thread back into the main agent.": "帮你用好 /btw 旁支对话流程。想并行思考、不打断手头工作地问个旁支问题，或者把旁支线程塞回主智能体时使用。",
+    "Migrate test files from `as` type assertions to @total-typescript/shoehorn. Use when user mentions shoehorn, wants to replace `as` in tests, or needs partial test data.": "把测试文件里的 `as` 类型断言换成 @total-typescript/shoehorn。用户提到 shoehorn、想替换测试里的 `as`、或者需要不完整的测试数据时使用。",
+    "Move issues and external PRs through a state machine of triage roles, categorise, verify, grill if needed, and write agent-ready briefs.": "让 issue 和外部 PR 走一遍分诊角色的状态机：归类、核实、必要时拷问，最后写出可以直接交给代理的简报。",
+    "Navigate code with IDE features and run proactive LSP diagnostics on files/folders/batches. Use as PRIMARY for code intelligence and type/error checks.": "用 IDE 那套功能跳转代码，并对文件、目录、批次主动跑 LSP 诊断。要做代码导航和类型/错误检查时优先用它。",
+    "Pick the right TinyFish tool for a web task. Use when a request involves the live web — searching, reading pages, extracting data, filling forms, automating a site, working in a logged-in app, or watching a page or topic for changes — and it isn't already obvious which TinyFish tool fits.": "为网页任务挑对 TinyFish 工具。任务涉及实时网页——搜索、读页面、提取数据、填表、自动化站点、在已登录的应用里操作、或者盯着页面或话题等变化——而且看不出该用哪个 TinyFish 工具时使用。",
+    "Reverse engineer native, managed, Electron/JavaScript, packaged, firmware, and browser targets with REA. Use shipped-artifact or requested runtime evidence to explain features, compare versions, decompile code, or guide a reconstruction. Skip REA for ordinary source-repository architecture analysis.": "用 REA 逆向原生程序、托管程序、Electron/JavaScript、打包产物、固件和浏览器目标。拿已发布的产物或指定的运行期证据来解释功能、对比版本、反编译代码、或者指导重建。普通源码仓库的架构分析不用 REA。",
+    "Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill through whichever one you pick.": "扫描代码库找出可深化之处，做成可视化 HTML 报告，再对你挑中的那处逐条拷问。",
+    "Search and read an existing repository OpenWiki when requested or needed to resolve a concrete architecture or dependency uncertainty, or initialize and update one through the resumable page-job lifecycle.": "需要解决具体的架构或依赖疑问时，检索并阅读仓库已有的 OpenWiki；也可以按可续跑的页面任务流程初始化或更新一份。",
+    "Set up Husky pre-commit hooks with lint-staged (Prettier), type checking, and tests in the current repo. Use when user wants to add pre-commit hooks, set up Husky, configure lint-staged, or add commit-time formatting/typechecking/testing.": "给当前仓库配上 Husky 提交前钩子，接 lint-staged（Prettier）、类型检查和测试。用户想加提交前钩子、配 Husky、配 lint-staged，或者在提交时做格式化、类型检查、测试时使用。",
+    "Shape output for a reader with ADHD: lead with the next action, number multi-step work, restate state across turns, suppress tangents, give specific time estimates, make wins visible. Invoke with /i-have-adhd; stays on until \"stop adhd mode\".": "面向注意力容易飘的读者调整输出：先说下一步要做什么，多步工作编号，跨轮次复述当前状态，砍掉枝节，给具体时间估计，让进展看得见。用 /i-have-adhd 开启，说「关掉 adhd 模式」才停。",
+    "Shared vocabulary for designing deep modules. Use when the user wants to design or improve a module's interface, find deepening opportunities, decide where a seam goes, make code more testable or AI-navigable, or when another skill needs the deep-module vocabulary.": "设计深模块的共用词汇。想设计或改进模块接口、找出可深化之处、决定接缝放哪、让代码更好测或更好让 AI 找到路，或者别的技能需要这套词汇时使用。",
+    "Start CAD Viewer and return review links for CAD and robot-description files. Use when visually reviewing `.step`, `.stp`, `.glb`, `.stl`, `.3mf`, `.dxf`, `.urdf`, `.srdf`, or `.sdf` files, especially when handed off from CAD, URDF, SRDF, or SDF generation skills.": "启动 CAD 查看器，返回 CAD 和机器人描述文件的预览链接。要目视检查 `.step`、`.stp`、`.glb`、`.stl`、`.3mf`、`.dxf`、`.urdf`、`.srdf`、`.sdf` 文件时使用，尤其是从生成 CAD、URDF、SRDF、SDF 的技能交接过来时。",
+    "SVG diagramming conventions blending a technical look with CJK-friendly typography. Use when creating flowcharts, architecture diagrams, and similar SVG figures. For one-shot generation, prefer invoking it from a subagent so the main context does not have to carry this skill plus the SVG XML; for multi-round tweaking, use it directly in the main context.": "SVG 制图规范，兼顾技术感和中文排版。画流程图、架构图和类似 SVG 图形时使用。一次成图建议从子代理里调用，主上下文就不用同时背着这份技能和 SVG XML；要反复微调就直接在主上下文里用。",
+    "Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions \"red-green-refactor\", or wants integration tests.": "测试驱动开发。用户想先写测试再做功能或修缺陷、提到「红绿重构」、或者要集成测试时使用。",
+    "Token architecture, component specifications, and slide generation. Three-layer tokens (primitive→semantic→component), CSS variables, spacing/typography scales, component specs, strategic slide creation. Use for design tokens, systematic design, brand-compliant presentations.": "变量体系、组件规格与幻灯片生成。三层变量（原始值→语义→组件），CSS 变量，间距与字号梯度，组件规格，有策略的幻灯片制作。做设计变量、系统化设计、符合品牌规范的演示稿时使用。",
+    "Use at the start of any OpenCLI session — this is the top-level map of what `opencli` can do, how to discover adapters, what flags and output formats are universal, and which specialized skill to load next. Point here when an agent asks \"what can opencli do?\" or \"how do I find the right command?\".": "每次 OpenCLI 会话开始时先看这个——它是总览：`opencli` 能做什么、怎么发现适配器、哪些参数和输出格式是通用的、下一步该加载哪个专项技能。代理问「opencli 能干什么」「怎么找到对的命令」时指向这里。",
+    "Use when writing a new pi-lens tree-sitter query rule YAML file — covers schema, S-expression syntax, capture names, predicates, and gotchas": "编写新的 pi-lens tree-sitter 查询规则 YAML 时使用——涵盖字段格式、S-表达式语法、捕获名、谓词和坑",
+    "Watch a web page or a web topic over time with TinyFish Monitors. Use when the user wants to track, watch, or be alerted about changes — a price drop, a restock, new listings, content updates on a URL, or new pages and news on a topic — rather than check it once. Also use to list, check, pause, resume, run now, or cancel existing monitors.": "用 TinyFish Monitors 长期盯一个网页或一个话题。用户想跟踪、盯梢、或者要变动提醒时使用——降价、补货、新上架、某个 URL 内容更新、或者某话题的新页面和新闻——不是查一次就完。也用于列出、查看、暂停、恢复、立即运行、取消已有监控。",
+    "Web research powered by TinyFish search and fetch. Use for any question needing current web information, and for deep research — competitive analysis, literature reviews, lead generation, deep dives — including phrases like 'research this', 'find everything about', 'find me all', or 'deep dive on'.": "由 TinyFish 的搜索和抓取驱动的网页调研。任何需要当前网络信息的问题都可以用，也用于深度调研——竞品分析、文献综述、线索挖掘、深挖——包括「调研一下这个」「找出所有关于」「帮我找全」「深入看看」这类说法。",
+    "Debug goal removed": "已移除调试目标",
+    "Draft cancelled; no goal was created. The execution profile is restored.": "草稿已取消，没有创建目标。执行配置已还原。",
+    "Draft start cancelled; the existing draft stays active.": "起草已取消，原有草稿仍然有效。",
+    "Goal changed while confirming; nothing was cleared.": "确认时目标已变化，未清除任何内容。",
+    "Goal clear cancelled.": "已取消清除目标。",
+    "Goal focus unchanged.": "目标焦点未变。",
+    "Goal is complete.": "目标已完成。",
+    "Goal paused.": "目标已暂停。",
+    "goal-recovery repair: cancelled — nothing changed.": "目标恢复修复：已取消，未做改动。",
+    "No active draft to cancel.": "当前没有可取消的草稿。",
+    "No focused goal to toggle the auditor for.": "没有聚焦的目标，无法切换审查器。",
+    "No goal is focused.": "当前没有聚焦的目标。",
+    "No goal is set.": "尚未设定目标。",
+    "No goal to inject tasks into; create one first (Ctrl+Shift+N)": "没有目标可以注入任务，请先创建一个（Ctrl+Shift+N）",
+    "The goal tweak draft is stale (its target goal changed); it was discarded.": "目标调整草稿已过期（目标已变），已丢弃。",
+    "This goal is complete; the auditor no longer applies.": "该目标已完成，审查器不再适用。",
+    "Turn stopped. The goal is waiting for you; Resume or send a message to continue.": "本轮已停止。目标在等你，继续或发条消息就能接着做。",
+    "Auditor enabled for this goal.": "已为该目标启用审查器。",
+    "Auditor disabled for this goal.": "已为该目标关闭审查器。",
+    "Auditor approved completion.": "审查器已核准完成。",
+    "Archived the completed goal.": "已完成的目标已归档。",
+    "Advice recorded.": "建议已记录。",
+    "Aborted the goal.": "已中止目标。",
+    "Analyzing goal...": "正在分析目标…",
+    "Audit complete.": "审计完成。",
+    "Auditor aborted.": "审查器已中止。",
+    "Auditor produced no output.": "审查器没有产出。",
+    "Auditor produced no approval marker.": "审查器没有给出核准标记。",
+    "Audit could not start because its ledger entry failed.": "审计没能启动，因为账本条目写入失败。",
+    "Audit aborted — the goal remains active and work continues.": "审计已中止——目标仍然有效，工作继续。",
+    "Actions attempted against the blocker.": "已尝试针对阻塞点的动作。",
+    "Allow a custom answer; defaults to true.": "允许自定义回答，默认开启。",
+    "Build AI-powered software with TypeSafe: small units of AI intelligence you can use like programming primitives. Its System One models, including Jev, turn natural language and application state into typed judgments and probabilities that code can combine. Use when a feature needs programmable common sense, when brainstorming what AI could make possible in an app, or when an LLM prompt-and-parse step could become a structured decision. Applications include routing, ranking, extraction, verification, and interactive experiences; these are starting points, not the limits. Read live docs and cookbooks to find useful patterns and discover new combinations.": "用 TypeSafe 构建 AI 驱动的软件：把 AI 能力切成能当编程原语用的小单元。它的 System One 模型（含 Jev）把自然语言和应用状态变成代码可以组合的类型化判断与概率。功能需要可编程的常识、想头脑风暴 AI 能给应用带来什么、或者某一步「让模型输出再解析」可以变成结构化决策时使用。应用场景包括路由、排序、抽取、校验和交互体验；这些只是起点，不是边界。读实时文档和 cookbook 找可用模式、发现新组合。",
+    "Build crafted, highly detailed, interactive isometric SVG figures that explain a technical idea as a real physical object (a test rig, a dial gauge, a cabinet of drawers, a plotter, a lock), with many small precise solid parts, four-tone shading, correct painter's order, a framed card with title, hint and live readout, and calm eased motion. Use this whenever someone wants an isometric illustration, an explanatory diagram or figure for docs, a blog post, a landing page or an article, a \"Linear-style\" or \"premium\" technical drawing, an interactive explainer, or an SVG that shows how a system, algorithm or component works, even if they never say \"isometric\". Works framework-free (TypeScript/JS that writes SVG and HTML) and in React/Next.js, and can add realistic WebGL shaders (fire, exhaust, water, caustics, lamp light) that live inside the drawing in the same isometric perspective.": "画精巧、细节丰富、可交互的等轴测 SVG 图，把某个技术概念讲成一件真实器物（测试台、千分表、抽屉柜、绘图仪、锁），由许多精确的小实心零件组成，四色调明暗、正确的遮挡顺序、带标题与提示与实时读数的外框卡片，以及平稳缓动的动画。有人要等轴测插画、文档／博客／落地页／文章里的解释性图示、Linear 风格或高级感的技术图、可交互讲解、或者说明系统／算法／组件怎么运作的 SVG 时都用它，哪怕对方没说「等轴测」。不依赖框架也能跑（用 TypeScript/JS 生成 SVG 和 HTML），React/Next.js 里同样可用，还能加真实感的 WebGL 着色（火焰、尾气、水、焦散、灯光），和画面处在同一个等轴测视角里。",
+    "Check how much is left of the user's AI subscriptions, coding plans and API key balances through magpie (usemagpie.ai) — each usage window's percent used and when it resets, each key's balance, and which account answered last. Use when the user asks how much quota, usage, credit or allowance is left, before starting a long or expensive task, when a request fails with a rate limit or quota error, or to wait until a subscription has allowance again.": "通过 magpie（usemagpie.ai）查看用户的 AI 订阅、编程套餐和 API 密钥余额还剩多少——每个用量窗口用掉百分之几、什么时候重置，每个密钥的余额，以及最后作答的是哪个账号。用户问额度、用量、还剩多少时使用；开始长耗时或高花费任务之前也先查；请求因限流或额度报错失败时用；要等订阅恢复额度时也用。",
+    "Comprehensive design skill: brand identity, design tokens, UI styling, logo generation (55 styles, Gemini AI), corporate identity program (50 deliverables, CIP mockups), HTML presentations (Chart.js), banner design (22 styles, social/ads/web/print), icon design (15 styles, SVG, Gemini 3.1 Pro), social photos (HTML→screenshot, multi-platform). Actions: design logo, create CIP, generate mockups, build slides, design banner, generate icon, create social photos, social media images, brand identity, design system. Platforms: Facebook, Twitter, LinkedIn, YouTube, Instagram, Pinterest, TikTok, Threads, Google Ads.": "综合设计技能：品牌识别、设计变量、界面样式、logo 生成（55 种风格，Gemini AI）、企业形象方案（50 项交付物，CIP 效果图）、HTML 演示稿（Chart.js）、banner 设计（22 种风格，社交／广告／网页／印刷）、图标设计（15 种风格，SVG，Gemini 3.1 Pro）、社交图（HTML→截图，多平台）。动作：设计 logo、做 CIP、生成效果图、搭幻灯片、设计 banner、生成图标、制作社交图、社交媒体图片、品牌识别、设计系统。平台：Facebook、Twitter、LinkedIn、YouTube、Instagram、Pinterest、TikTok、Threads、Google Ads。",
+    "Converts books and documents (PDF, EPUB, DOCX, HTML, Markdown, plain text, RTF, MOBI/AZW with Calibre) into structured agent skills, extracting frameworks, mental models, principles, techniques, and anti-patterns. Use when the user wants to study a document through GitHub Copilot CLI, Amp, Claude Code, or Hermes Agent, apply an author's frameworks while working, or build a reusable knowledge base from a file.": "把书籍和文档（PDF、EPUB、DOCX、HTML、Markdown、纯文本、RTF、用 Calibre 转换的 MOBI/AZW）转成结构化的智能体技能，抽出其中的框架、心智模型、原则、技巧和反模式。用户想通过 GitHub Copilot CLI、Amp、Claude Code 或 Hermes Agent 研读一份文档，想在工作中套用某位作者的框架，或者想从一个文件搭出可复用的知识库时使用。",
+    "Create beautiful, accessible user interfaces with shadcn/ui components (built on Radix UI + Tailwind), Tailwind CSS utility-first styling, and canvas-based visual designs. Use when building user interfaces, implementing design systems, creating responsive layouts, adding accessible components (dialogs, dropdowns, forms, tables), customizing themes and colors, implementing dark mode, generating visual designs and posters, or establishing consistent styling patterns across applications.": "用 shadcn/ui 组件（基于 Radix UI + Tailwind）、Tailwind CSS 的工具类写法和基于画布的可视化设计，做出好看又好用的界面。构建界面、落地设计系统、做自适应布局、加无障碍组件（弹窗、下拉、表单、表格）、自定义主题与配色、实现深色模式、生成视觉设计与海报、或者在多个应用之间统一风格时使用。",
+    "Design banners for social media, ads, website heroes, creative assets, and print. Multiple art direction options with AI-generated visuals. Actions: design, create, generate banner. Platforms: Facebook, Twitter/X, LinkedIn, YouTube, Instagram, Google Display, website hero, print. Styles: minimalist, gradient, bold typography, photo-based, illustrated, geometric, retro, glassmorphism, 3D, neon, duotone, editorial, collage. Uses ui-ux-pro-max, frontend-design, ai-artist, ai-multimodal skills.": "为社交媒体、广告、网站头图、创意素材和印刷品设计 banner。有多种美术方向可选，配 AI 生成的视觉。动作：design、create、generate banner。平台：Facebook、Twitter/X、LinkedIn、YouTube、Instagram、Google Display、网站头图、印刷。风格：极简、渐变、粗字排版、照片感、插画、几何、复古、玻璃拟态、3D、霓虹、双色调、杂志感、拼贴。会用到 ui-ux-pro-max、frontend-design、ai-artist、ai-multimodal 这几个技能。",
+    "Find, evaluate, and download common purchasable CAD parts from step.parts, including named off-the-shelf actuators, servos, motors, electronics boards, connectors, screws, bolts, nuts, washers, bearings, standoffs, and other catalog components. Use when Codex needs to search the hosted step.parts catalog before creating simplified placeholder geometry, resolve fuzzy part names, standards, aliases, or dimensions, choose a matching part, fetch a canonical .step file, verify checksums, or use the step.parts API/OpenAPI/catalog endpoints for standard part discovery.": "从 step.parts 查找、评估并下载常见的可采购 CAD 零件，包括有明确型号的现货执行器、舵机、电机、电子板、连接器、螺丝、螺栓、螺母、垫圈、轴承、支撑柱等目录件。需要先去 step.parts 托管目录里搜、而不是直接画简化占位几何时使用；模糊的零件名、标准号、别名或尺寸需要澄清，要挑选匹配件、拉取规范的 .step 文件、核对校验和，或者用 step.parts 的 API/OpenAPI/catalog 接口查标准件时也用它。",
+    "Measure mesh files against Design for Additive Manufacturing (DfAM) rules and report printability findings per process (FDM, SLS, SLA/DLP, metal PBF, MJF). Use when the user asks whether a part is printable, wants overhang/wall-thickness/support analysis of an `.stl`, `.obj`, `.ply`, or `.3mf` mesh, wants a build-orientation recommendation, or wants DfAM redesign guidance before slicing with `$gcode` or regenerating geometry with `$cad`.": "按增材制造设计（DfAM）规则测量网格文件，并按工艺（FDM、SLS、SLA/DLP、金属 PBF、MJF）给出可打印性结论。用户问某个零件能不能打印、想分析 `.stl`、`.obj`、`.ply`、`.3mf` 网格的悬垂／壁厚／支撑、想要摆放方向建议，或者在用 `$gcode` 切片、用 `$cad` 重画几何之前想要 DfAM 改型建议时使用。",
+    "Retrieve and apply OpenViking Experience memories through the Agent runtime's generic OpenViking search and read tools. Use before or during executable, multi-step, or tool-based work such as coding, file or data changes, configuration, deployment, workflow execution, and failure recovery when prior operational guidance could improve reliability. Do not use for casual chat or simple factual questions.": "通过智能体运行时的通用 OpenViking 搜索和读取工具，取回并套用 OpenViking 的经验记忆。在可执行、多步或工具类工作开始前或进行中使用——编码、改文件或数据、配置、部署、跑工作流、故障恢复——当以往的操作经验能提高可靠性时。闲聊或简单事实问答不要用。",
+    "UI/UX design intelligence for web, mobile, and desktop. This skill should be used when designing, building, reviewing, or fixing interfaces, including pages, components, design systems, accessibility, interaction, responsive layout, typography, color, charts, and stack-specific UI implementation. Searchable local data: 79 searchable styles (50 active), 192 product palettes and reasoning profiles, 74 font pairings, 119 UX guidelines, 105 icons, 17 GSAP presets, 25 chart types, and 22 stacks.": "面向网页、移动端和桌面的 UI/UX 设计智能。设计、构建、评审或修界面时使用，包括页面、组件、设计系统、无障碍、交互、自适应布局、字体、配色、图表和具体技术栈的界面落地。可检索的本地数据：79 种风格（50 种启用）、192 套产品配色与推理配置、74 组字体搭配、119 条 UX 规范、105 个图标、17 个 GSAP 预设、25 种图表类型、22 个技术栈。",
+    "Use when the user wants to design, redesign, shape, critique, audit, polish, clarify, distill, harden, optimize, adapt, animate, colorize, extract, or otherwise improve a frontend interface. Covers websites, landing pages, dashboards, product UI, app shells, components, forms, settings, onboarding, and empty states. Handles UX review, visual hierarchy, information architecture, cognitive load, accessibility, performance, responsive behavior, theming, anti-patterns, typography, fonts, spacing, layout, alignment, color, motion, micro-interactions, UX copy, error states, edge cases, i18n, and reusable design systems or tokens. Also use for bland designs that need to become bolder or more delightful, loud designs that should become quieter, live browser iteration on UI elements, or ambitious visual effects that should feel technically extraordinary. Not for backend-only or non-UI tasks.": "用户想设计、重做、塑形、点评、审查、打磨、理清、提炼、加固、优化、适配、加动效、上色、抽取，或以其他方式改进前端界面时使用。覆盖网站、落地页、看板、产品界面、应用外壳、组件、表单、设置、引导流程和空状态。处理 UX 评审、视觉层级、信息架构、认知负担、无障碍、性能、自适应行为、主题、反模式、排版、字体、间距、布局、对齐、配色、动效、微交互、界面文案、错误态、边界情况、多语言，以及可复用的设计系统或变量。设计太平淡需要更大胆更讨喜、太吵需要安静下来、要在浏览器里反复迭代界面元素、或者要做技术上确实惊艳的视觉效果时也用。纯后端或非界面任务不用。",
+    "Work with OpenViking, the persistent context database behind this agent's memory. Use it whenever the user refers to earlier sessions or shared history (\"like last time\", \"what did we decide\"), asks to remember or forget something, shares files, URLs, or repos worth keeping, or when the task needs context this session does not have — even if nobody says the word \"memory\". Also use it when the user asks where memories are stored: per project, per folder, or shared between repositories. Covers choosing between context search, find, list search, and grep, reading viking:// URIs, and when (not) to write.": "和 OpenViking 打交道——它是这个智能体记忆背后的持久上下文库。用户提到之前的会话或共同经历（「像上次那样」「我们当时怎么定的」）、要求记住或忘掉某事、分享了值得留存的文件／链接／仓库，或者当前任务缺少本会话没有的上下文时都要用，哪怕对方没说「记忆」这个词。用户问记忆存在哪——按项目、按目录还是跨仓库共享——时也用。涵盖在 context search、find、list search、grep 之间怎么选，怎么读 viking:// URI，以及什么情况下该写、什么情况下不该写。",
+    "Find, use, create, install, share, update, and migrate agent skills stored in OpenViking (viking://~/skills and viking://agent/skills). Use it when a search result, or the session's <available-skills> list where the harness injects one, names a skill that fits the task; when a task looks like one a stored skill would cover; when the user asks to write, save, install, or share a skill from text, a Git repository, or a local folder; when a skill should work in every harness and on every machine; or when the user wants to move local skills (~/.claude/skills, ~/.agents/skills, ~/.cursor/skills) into OpenViking — \"upload my skills\", \"save this as a skill\", \"迁移本地 skill\", \"把 skill 存到 OpenViking\", \"新建一个 skill\". Covers the add_skill tool, running a skill's helper files, and which local skills must stay local.": "在 OpenViking 里查找、使用、创建、安装、分享、更新和迁移智能体技能（viking://~/skills 和 viking://agent/skills）。搜索结果、或者会话里由运行时注入的 <available-skills> 列表点名了某个对口的技能时使用；某个任务看起来正好有现成技能覆盖时；用户要求从文本、Git 仓库或本地目录写入、保存、安装、分享技能时；某个技能需要在每个运行时、每台机器上都能用时；或者用户想把本地技能（~/.claude/skills、~/.agents/skills、~/.cursor/skills）搬进 OpenViking 时——「上传我的技能」「把这个存成技能」「迁移本地 skill」「把 skill 存到 OpenViking」「新建一个 skill」。涵盖 add_skill 工具、怎么跑技能里的辅助脚本，以及哪些本地技能必须留在本地。",
+  };
+
+  // 带变量的文案用正则，$1 是捕获组
+  var PATTERNS = [
+    [/^Slash commands · (\d+) commands$/, "斜杠命令 · $1 条"],
+    [/^Show more · (\d+)$/, "显示更多 · $1"],
+    [/^Archived · (\d+)$/, "已归档 · $1"],
+    [/^Showing (\d+) of (\d+)$/, "显示 $1 / 共 $2"],
+    [/^Sample tasks injected \((\d+) tasks, (\d+) completed\)$/, "已注入示例任务（$1 项，$2 项已完成）"],
+    [/^Sample tasks injected \((\d+) tasks\)$/, "已注入示例任务（$1 项）"],
+    [/^Could not start (.+)$/, "无法启动$1"],
+    [/^Could not toggle the auditor: (.+)$/, "无法切换审查器：$1"],
+    [/^Replacing the active draft with a new (.+)$/, "正在用新的$1替换当前草稿"],
+  ];
+
+  // 这些区域里的文字一律不碰：代码、输入框、终端输出
+  var SKIP_SELECTOR =
+    "pre,code,kbd,samp,textarea,input,select,script,style,[contenteditable=''],[contenteditable='true']";
+
+  function shouldSkip(node) {
+    var el = node.parentElement;
+    if (!el) return true;
+    if (el.closest(SKIP_SELECTOR)) return true;
+    return false;
+  }
+
+  // 统一判定：词表精确命中，或正则命中
+  function hitWord(key) {
+    var hit = WORDS[key];
+    if (hit) return hit;
+    for (var i = 0; i < PATTERNS.length; i++) {
+      if (PATTERNS[i][0].test(key)) return key.replace(PATTERNS[i][0], PATTERNS[i][1]);
+    }
+    return null;
+  }
+
+  function translateText(node) {
+    var raw = node.nodeValue;
+    if (!raw) return;
+    var key = raw.trim();
+    if (!key || key.length > 1200) return;
+    var hit = hitWord(key);
+    if (!hit) return;
+    // 保留原文本两端的空白，避免把布局挤乱
+    var lead = raw.slice(0, raw.length - raw.trimStart().length);
+    var tail = raw.slice(raw.trimEnd().length);
+    node.nodeValue = lead + hit + tail;
+  }
+
+  // 输入框的 placeholder 是属性，文本节点被 SKIP 跳过，单独换
+  function translateAttrs(root) {
+    if (!root || !root.querySelectorAll) return;
+    var list = root.querySelectorAll("textarea[placeholder],input[placeholder]");
+    for (var i = 0; i < list.length; i++) {
+      var ph = list[i].getAttribute("placeholder");
+      if (!ph) continue;
+      var hit = WORDS[ph.trim()];
+      if (hit && hit !== ph) list[i].setAttribute("placeholder", hit);
+    }
+  }
+
+  function walk(root) {
+    if (!root) return;
+    if (root.nodeType === 3) {
+      if (!shouldSkip(root)) translateText(root);
+      return;
+    }
+    if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
+    if (root.nodeType === 1 && root.matches && root.matches(SKIP_SELECTOR)) return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var batch = [];
+    var n;
+    while ((n = walker.nextNode())) batch.push(n);
+    for (var i = 0; i < batch.length; i++) {
+      if (!shouldSkip(batch[i])) translateText(batch[i]);
+    }
+    translateAttrs(root);
+  }
+
+  // ── 采集模式：?zh=collect 把没翻的英文 UI 文本捞出来 ────────────
+  var COLLECT = /[?&]zh=collect\b/.test(location.search);
+  var collected = Object.create(null);
+  // 暴露给调试/采集脚本读，不影响页面
+  window.__zhWords = WORDS;
+  window.__zhCollect = collected;
+  // 给采集脚本用：立刻全量扫描当前 DOM 一遍（虚拟列表滚动后要反复调）
+  window.__zhScan = function () { collect(document.body); return Object.keys(collected).length; };
+
+  function looksLikeUiText(s) {
+    if (!s || s.length < 3 || s.length > 1200) return false;
+    if (/[\u4e00-\u9fa5]/.test(s)) return false;
+    if (!/[A-Za-z]/.test(s)) return false;
+    if (/^[\d\s.,:;!?%+\-*/=<>()[\]{}#@&|\\^~`"']+$/.test(s)) return false;
+    if (/^(https?:\/\/|\/|\.\/)/.test(s)) return false;
+    return true;
+  }
+
+  function collect(root) {
+    if (!root) return;
+    // characterData 变化传的是文本节点，必须单独处理，否则虚拟列表复用节点时全漏
+    if (root.nodeType === 3) {
+      if (shouldSkip(root)) return;
+      var tk = (root.nodeValue || "").trim();
+      if (tk && !hitWord(tk) && looksLikeUiText(tk)) collected[tk] = (collected[tk] || 0) + 1;
+      return;
+    }
+    if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var n;
+    while ((n = walker.nextNode())) {
+      if (shouldSkip(n)) continue;
+      var key = (n.nodeValue || "").trim();
+      if (!key || hitWord(key)) continue;
+      if (!looksLikeUiText(key)) continue;
+      collected[key] = (collected[key] || 0) + 1;
+    }
+  }
+
+  function renderPanel() {
+    var id = "__zh_collect_panel";
+    var old = document.getElementById(id);
+    if (old) old.remove();
+    var keys = Object.keys(collected).sort(function (a, b) {
+      return collected[b] - collected[a];
+    });
+    var box = document.createElement("div");
+    box.id = id;
+    box.style.cssText = [
+      "position:fixed", "right:12px", "bottom:12px", "z-index:2147483647",
+      "max-width:420px", "max-height:60vh", "overflow:auto",
+      "background:#16161a", "color:#e8e8ea", "border:1px solid #3a3a42",
+      "border-radius:10px", "padding:10px 12px",
+      "font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace",
+      "box-shadow:0 10px 30px rgba(0,0,0,.45)", "white-space:pre-wrap"
+    ].join(";");
+    var head = document.createElement("div");
+    head.textContent = "待翻译英文 " + keys.length + " 条（点此复制 JSON）";
+    head.style.cssText = "cursor:pointer;color:#7cc4ff;margin-bottom:8px;font-weight:600";
+    head.onclick = function () {
+      var obj = {};
+      keys.forEach(function (k) { obj[k] = ""; });
+      navigator.clipboard.writeText(JSON.stringify(obj, null, 2));
+      head.textContent = "已复制 " + keys.length + " 条";
+    };
+    box.appendChild(head);
+    var body = document.createElement("div");
+    body.textContent = keys.map(function (k) { return collected[k] + "×  " + k; }).join("\n");
+    box.appendChild(body);
+    document.documentElement.appendChild(box);
+  }
+
+  // ── 启动 ────────────────────────────────────────────────────
+  function start() {
+    walk(document.body);
+
+    var pending = null;
+    var observer = new MutationObserver(function (records) {
+      if (COLLECT) {
+        for (var i = 0; i < records.length; i++) {
+          var r = records[i];
+          if (r.type === "childList") {
+            for (var j = 0; j < r.addedNodes.length; j++) collect(r.addedNodes[j]);
+          } else if (r.type === "characterData") {
+            collect(r.target);
+          }
+        }
+      } else {
+        for (var k = 0; k < records.length; k++) {
+          var rec = records[k];
+          if (rec.type === "childList") {
+            for (var m = 0; m < rec.addedNodes.length; m++) walk(rec.addedNodes[m]);
+          } else if (rec.type === "characterData") {
+            if (!shouldSkip(rec.target)) translateText(rec.target);
+          }
+        }
+      }
+      if (COLLECT) {
+        clearTimeout(pending);
+        pending = setTimeout(renderPanel, 400);
+      }
+    });
+
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true
+    });
+
+    if (COLLECT) {
+      collect(document.body);
+      renderPanel();
+      console.log("[pi-web-zh] 采集模式已开启，未翻译条目数：", Object.keys(collected).length);
+    }
+
+    // 诊断：地址栏加 ?zh=debug 会在右下角显示一行状态，用来确认注入链路是否生效
+    if (/[?&]zh=debug\b/.test(location.search)) {
+      var badge = document.createElement("div");
+      badge.textContent = "中文补丁已生效 · 词表 " + Object.keys(WORDS).length + " 条";
+      badge.style.cssText = [
+        "position:fixed", "left:12px", "bottom:12px", "z-index:2147483647",
+        "background:#1f6f3f", "color:#fff", "padding:6px 10px", "border-radius:8px",
+        "font:12px/1.4 ui-monospace,Menlo,monospace"
+      ].join(";");
+      document.documentElement.appendChild(badge);
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start, { once: true });
+  } else {
+    start();
+  }
+})();
+</script><script>/**
+ * pi-web-live 前端：输入框上方的「内心独白」条。
+ *
+ * 由 sw.js 注入到 HTML <head>，和中文化脚本并列。
+ * 数据来自 pi-web-live 扩展的 SSE 服务（同源 /__live/live，断了就重连同源，不回落到本机地址）。
+ *
+ * 样式全部走 pi-web 自己的 CSS 变量（--bg / --bg-panel / --text / --border / --accent），
+ * 所以任何主题、浅色深色、手机 PWA 都自动匹配，不需要另外维护配色。
+ *
+ * 关闭方式：浏览器控制台 localStorage.setItem('piWebLive','0') 后刷新。
+ */
+(function () {
+  if (window.__piWebLive) return;
+  window.__piWebLive = true;
+
+  // 换版自动重载：sw.js 更新后老页面仍由旧 SW 注入，新 SW 接管时轻轻刷一次
+  try {
+    if (navigator.serviceWorker) {
+      navigator.serviceWorker.addEventListener("controllerchange", function () {
+        var KEY = "pwliveSwReload";
+        var last = Number(sessionStorage.getItem(KEY) || 0);
+        if (Date.now() - last < 5000) return;
+        var ta = document.querySelector(".chat-input-textarea");
+        if (ta && ta.value) return;
+        sessionStorage.setItem(KEY, String(Date.now()));
+        setTimeout(function () { location.reload(); }, 300);
+      });
+    }
+  } catch (e) {}
+
+  if (localStorage.getItem("piWebLive") === "0") return;
+
+  var BAR_ID = "pwlive-bar";
+  // 三色灯：绿(工具)、红(出错)固定值，任何主题色都不变；
+  // 蓝(思考/结论)混 45% 主题色做大偏转，CSS 里再把色相钳在蓝色区间，偏转明显又始终还是蓝
+  var C_THINK = "color-mix(in oklch, #4d8dff 55%, var(--accent))";
+  var C_TOOL = "#1aad5c";
+  var C_ERR = "#e0392e";
+  // 模型漏了 emoji 就按状态补一个，别让句子干巴巴；已有表情就保持模型给的位置
+  var EMOJI_POOL = {
+    think: ["💡", "🤔", "🔍", "🧩", "✨", "👀"],
+    tool: ["🛠️", "📂", "✍️", "🔎", "🧰", "🪄"],
+    done: ["✅", "🎉", "🙌", "👍", "😄"],
+    err: ["⚠️", "🧐", "😵‍💫", "🫠"],
+    summary: ["🎯", "✨", "🎉", "👌", "🥳"],
+    idle: ["🫧", "☕", "🌿"]
+  };
+  var RE_EMOJI = null;
+  try {
+    RE_EMOJI = new RegExp("[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}\\u{1F1E6}-\\u{1F1FF}]", "u");
+  } catch (e) {
+    RE_EMOJI = /[\uD800-\uDBFF][\uDC00-\uDFFF]/;
+  }
+  var emojiTick = 0;
+  function forceEmoji(text, cls) {
+    var s = String(text || "").trim();
+    if (!s || RE_EMOJI.test(s)) return s;
+    var k = /err|fail|warn/i.test(cls) ? "err"
+      : /done|ok|success/i.test(cls) ? "done"
+      : /summary/i.test(cls) ? "summary"
+      : /idle/i.test(cls) ? "idle"
+      : /tool|run|busy/i.test(cls) ? "tool" : "think";
+    var pool = EMOJI_POOL[k];
+    var face = pool[(emojiTick++) % pool.length];
+    var out = s.replace(/([。！？!?…]+)$/, "$1" + face);
+    return out === s ? s + face : out;
+  }
+  var LINE_MS_BASE = 2200;
+  var LINE_MS_PER_CHAR = 70;
+  // 流水账：最多堆几行，超了最旧的淡出；结论停留多久后整段收起（待机不占位）
+  var MAX_LINES = 3;
+  var SUMMARY_HOLD = 10000;
+  // 一条一条按时间顺序冒，每条隔 2 秒、显示约 6 秒淡出，屏幕上始终最多 3 行
+  var REVEAL_GAP = 2000;
+  var DONE_FADE_MS = 2800;
+  var THINK_FADE_MS = 6000;
+
+  // 当前会话 id：URL / EventSource / fetch 三路抓，换会话就清队列
+  var currentSid = null;
+  // 只认地址栏和页面自身资源里的号；绝不因为收到别人的事件就改认会话。
+  var lastRebindCheck = 0;
+  var sidGraceUntil = Date.now() + 3000;
+  var sidMiss = 0; // 3 秒内抓不到就先不显示，避免串会话
+  // 诊断用：页面上报版本号、认号来源、当时的地址，串会话时一眼看出是哪一路认错的
+  var LIVE_VER = "23";
+  var lastSidSrc = "none";
+  // 诊断用：连接状态和收到的事件数，跟着 ping 报给后台，看不清条子时一眼定位
+  var esState = "init";
+  var evCount = 0;
+  // 会话 id 只认这一种形态：36 位 UUID。别的（new:xxx、短哈希）一律当没认出来
+  var SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  // 每个页面一个随机标识，用来在后台区分「多个页面各报各的」还是「一个页面在跳」
+  var PAGE_ID = Math.random().toString(36).slice(2, 8);
+  function ping(step) {
+    try {
+      fetch(
+        "/__live/ping?step=" +
+          step +
+          "&sid=" +
+          encodeURIComponent(currentSid || "") +
+          "&pid=" +
+          PAGE_ID +
+          "&v=" +
+          LIVE_VER +
+          "&src=" +
+          lastSidSrc +
+          "&es=" +
+          String(esState || "init") +
+          "&bar=" +
+          (bar ? 1 : 0) +
+          "&ev=" +
+          String(evCount || 0) +
+          "&h=" +
+          encodeURIComponent(String(location.host || "")) +
+          "&u=" +
+          encodeURIComponent(String(location.search || "").slice(0, 90)),
+        {
+          cache: "no-store",
+        },
+      ).catch(function () {});
+    } catch (e) {}
+  }
+  // 会话只认地址栏 ?session=，不再猜——猜就会串到别的会话
+  function setSid(id, fromUrl, src) {
+    if (id) lastSidSrc = src || (fromUrl ? "url" : "sniff");
+    if (!id || id === currentSid) return;
+    // 认准一个会话就不再改：一个页面会同时为多个会话收发 events 请求，
+    // 跟着请求走必然串台。只有地址栏明确换会话时才允许重绑。
+    if (sidLocked && !fromUrl) return;
+    sidLocked = true;
+    currentSid = id;
+    ping("sid");
+    // 换了会话就重连一次，把队列和上一会话残留的状态清干净
+    if (typeof es !== "undefined" && es) {
+      try {
+        es.close();
+      } catch (e2) {}
+      es = null;
+      startConnect();
+    }
+    clearFlow(); // 上一会话的行不能跟着跳过来
+    if (bar && track) ensureIdle();
+  }
+  /** 地址栏里没有可信会话号时：断开、清空，宁可什么都不显示，也不显示别人的 */
+  function clearSid() {
+    lastSidSrc = "none";
+    if (!currentSid) return;
+    currentSid = null;
+    sidLocked = false;
+    if (typeof es !== "undefined" && es) {
+      try { es.close(); } catch (e) {}
+      es = null;
+    }
+    clearFlow();
+    if (bar && track) bar.classList.remove("on", "busy", "has-task");
+  }
+
+  // pi-web 切会话时会把 ?session=<id> 写进地址栏，这是唯一可靠的「当前会话」来源
+  var sidLocked = false;
+
+  function sidFromUrl() {
+    try {
+      var m = String(location.search || "").match(/[?&]session=([^&#]+)/);
+      var id = m ? decodeURIComponent(m[1]) : "";
+      if (id && SID_RE.test(id)) {
+        setSid(id, true, "url");
+        return id;
+      }
+    } catch (e) {}
+    // 地址栏没有可信会话号：整条停掉，绝不猜会话——猜就会串到别的会话去。
+    clearSid();
+    return "";
+  }
+
+  // SPA 换会话是 replaceState，不触发 popstate，必须自己包一层
+  function watchUrl() {
+    if (window.__pwliveUrlPatched) return;
+    window.__pwliveUrlPatched = true;
+    ["pushState", "replaceState"].forEach(function (k) {
+      var orig = history[k];
+      if (typeof orig !== "function") return;
+      history[k] = function () {
+        var r = orig.apply(this, arguments);
+        setTimeout(sidFromUrl, 0);
+        return r;
+      };
+    });
+    window.addEventListener("popstate", function () {
+      setTimeout(sidFromUrl, 0);
+    });
+    // hash 变化不走上面三条，单独盯一次
+    window.addEventListener("hashchange", function () {
+      setTimeout(sidFromUrl, 0);
+    });
+  }
+
+  function detectSid() {
+    watchUrl();
+    sidFromUrl();
+  }
+  // 这些状态必须在 boot 之前初始化：var 只提升声明不提升赋值，
+  // boot 的 ensureIdle() 会读 flowLines.length，晚赋值会让首屏挂载失败
+  var flowLines = [];
+  var endTimer = null;
+  var endedTasks = {};   // tid -> {ok,ms}：工具结束得比改写早时先记着，补行时直接落到完成态
+  var endedOrder = [];
+  var revealQueue = [];   // 待逐条揭示的思考句
+  var revealTimer = null;
+  var bar, track;
+  var mounted = false;
+  var disabled = false; // /d-live off 明确关掉后就不再出现
+
+  detectSid();
+  ping("boot");
+  // 默认不显示条子：等第一条播报才出现，播完收起
+  try {
+    ensureIdle();
+  } catch (e) {
+    if (window.console) console.warn("[pi-web-live] 首屏挂载失败", e);
+  }
+  window.addEventListener("resize", function () {
+    setTimeout(alignBar, 80);
+  });
+
+  /** 把条子左边缘对到输入框左边缘；文字缩进量对齐输入框里文字的起点 */
+  function alignBar() {
+    try {
+      var ta = document.querySelector(".chat-input-textarea");
+      if (!ta || !bar || !bar.parentElement) return;
+      var tr = ta.getBoundingClientRect();
+      var br = bar.getBoundingClientRect();
+      var cs = window.getComputedStyle(bar);
+      var tcs = window.getComputedStyle(ta);
+      var pl = parseFloat(tcs.paddingLeft) || 0;
+      var ml = parseFloat(cs.marginLeft) || 0;
+      var mr = parseFloat(cs.marginRight) || 0;
+      var dl = tr.left - br.left;
+      var dr = tr.right - br.right;
+      // 文字起点再往外让一点，别贴着呼吸灯
+      bar.style.setProperty("--pwlive-indent", Math.max(22, pl + 9).toFixed(1) + "px");
+      if (Math.abs(dl) < 0.5 && Math.abs(dr) < 0.5) return;
+      bar.style.marginLeft = Math.max(0, ml + dl).toFixed(1) + "px";
+      bar.style.marginRight = Math.max(0, mr - dr).toFixed(1) + "px";
+    } catch (e) {}
+  }
+
+  function injectCss() {
+    if (document.getElementById("pwlive-css")) return;
+    var s = document.createElement("style");
+    s.id = "pwlive-css";
+    s.textContent = [
+      // 容器只负责排队，底板交给每颗胶囊自己，一行一颗胶囊
+      "#" + BAR_ID + "{",
+      "display:flex;flex-direction:column;gap:7px;",
+      "margin:0 12px;padding:0;max-height:0;overflow:hidden;",
+      "font:400 14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;",
+      "color:var(--text);background:transparent;",
+      "opacity:0;pointer-events:none;",
+      "transition:max-height .24s ease,opacity .24s ease,padding .24s ease;",
+      "}",
+      "#" + BAR_ID + ".on{max-height:290px;padding:8px 8px;margin:0 12px 8px;opacity:1;}",
+      // 这里不能 overflow:hidden，会把光点向外散的光晕切成方框；收起动画交给外层 bar 管
+      "#pwlive-track{position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:visible;}",
+      // 一行 = 透明文字：左侧一颗状态光点 + 缩进对齐的短句 + 行尾耗时
+      ".pwlive-line{--c:" + C_THINK + ";position:relative;display:block;",
+      "padding:4px 0 4px 0;background:transparent;border:0;border-radius:0;box-shadow:none;",
+      "opacity:0;transform:translateY(6px);",
+      "transition:opacity .2s ease,transform .3s cubic-bezier(.22,.8,.3,1);}",
+      ".pwlive-line.in{opacity:1;transform:translateY(0);}",
+      ".pwlive-line.out{opacity:0;transform:translateY(-6px);}",
+      // 状态点贴在行左上（不占文字宽度，以免把换行提前）
+      ".pwlive-rule{position:absolute;left:0;top:13px;transform:translateY(-50%);width:7px;height:7px;border-radius:50%;",
+      "background:var(--c);box-shadow:0 0 8px 1px color-mix(in srgb,var(--c) 42%,transparent);",
+      "transition:background .3s,box-shadow .3s;}",
+      ".pwlive-rule::after{content:'';position:absolute;left:50%;top:50%;width:7px;height:7px;",
+      "margin:-3.5px 0 0 -3.5px;border-radius:50%;border:1px solid var(--c);opacity:0;pointer-events:none;}",
+      // 呼吸式状态灯：5.6 秒一轮（原来 3.2 秒太急），亮度 .82~1、大小 ±2%，幅度收窄才像人在呼吸
+      ".pwlive-line.think .pwlive-rule{animation:pwlive-breathe 5.6s ease-in-out infinite;}",
+      ".pwlive-line.think .pwlive-rule::after{animation:pwlive-halo 5.6s ease-out infinite;}",
+      "@keyframes pwlive-breathe{0%,100%{opacity:.82;transform:translateY(-50%) scale(.99);",
+      "box-shadow:2px 0 7px 1px color-mix(in srgb,var(--c) 32%,transparent)}",
+      "50%{opacity:1;transform:translateY(-50%) scale(1.02);",
+      "box-shadow:2px 0 11px 2px color-mix(in srgb,var(--c) 44%,transparent)}}",
+      "@keyframes pwlive-halo{0%{opacity:.32;transform:scale(1)}",
+      "58%,100%{opacity:0;transform:scale(2.2)}}",
+      ".pwlive-line.tool .pwlive-rule,.pwlive-line.done .pwlive-rule{box-shadow:2px 0 10px 2px color-mix(in srgb,var(--c) 45%,transparent);}",
+      ".pwlive-body{display:block;}",
+      ".pwlive-kick{display:none;}",
+      // 用纯 block 布好：flex 里文字项会按 min-content 收缩，容易明明有地方却提前换行
+      ".pwlive-view{display:block;position:relative;overflow:visible;text-align:left;",
+      "padding-left:var(--pwlive-indent,22px);padding-right:4px;}",
+      ".pwlive-text{display:block;font-size:13px;line-height:1.45;font-weight:400;letter-spacing:0;",
+      // 比页面正文淡一档（--text-muted 作旧浏览器兜底，能解析 color-mix 的走下一行）
+      "color:var(--text-muted);color:color-mix(in srgb,var(--text) 72%,var(--bg-panel));",
+      // 一句话就一行：用满整行宽度，不换行、不切字、不加省略号
+      "overflow:visible;text-overflow:clip;white-space:nowrap;",
+      "font-variant-numeric:tabular-nums;}",
+      // 手机：字号小一档，同样换行完整显示、左对齐到 --pwlive-indent
+      "@media (max-width:640px){",
+      ".pwlive-line{padding:4px 0;}",
+      ".pwlive-text{font-size:12.5px;}",
+      "}",
+      // 状态只换 --c：绿(工具/完成)、红(出错)固定不变；蓝(思考/结论)大比例混主题色
+      ".pwlive-line.tool,.pwlive-line.done{--c:" + C_TOOL + ";}",
+      ".pwlive-line.err{--c:" + C_ERR + ";}",
+      ".pwlive-line.summary{--c:" + C_THINK + ";}",
+      ".pwlive-line{--c:" + C_THINK + ";}",
+      // 现代浏览器：混合后色相偏太多时钳回蓝色区间(235~288)，保证再偏也还是蓝；老浏览器退回上面的混合色
+      "@supports (color:oklch(from red l c h)){",
+      ".pwlive-line,.pwlive-line.summary{--c:oklch(from " + C_THINK + " l c clamp(235,h,288));}",
+      "}",
+      "@media (prefers-reduced-motion:reduce){#" + BAR_ID + "{transition:none}",
+      ".pwlive-line{transition:opacity .12s linear;transform:none!important}",
+      ".pwlive-line.think .pwlive-rule,.pwlive-line.think .pwlive-rule::after{animation:none}",
+      ".pwlive-line.think .pwlive-rule{opacity:1;box-shadow:2px 0 9px 1px color-mix(in srgb,var(--c) 42%,transparent)}}",
+    ].join("");
+    (document.head || document.documentElement).appendChild(s);
+  }
+
+  var mountTimer = null;
+  // 页面刚加载时输入框可能还没渲染出来；挂不上就每 400ms 再试，直到挂上
+  function scheduleMount() {
+    if (mountTimer) return;
+    mountTimer = setInterval(function () {
+      if (!bar || !mount()) return;
+      clearInterval(mountTimer);
+      mountTimer = null;
+      ensureIdle();
+    }, 400);
+  }
+
+  /** 把条子挂到输入框外壳前面。找不到输入框（非聊天页）返回 false。 */
+  function mount() {
+    if (!bar) return false;
+    try {
+      var ta = document.querySelector(".chat-input-textarea");
+      var shell = ta && ta.parentElement;
+      var host = shell && shell.parentElement;
+      if (!host) {
+        scheduleMount();
+        return false;
+      }
+      if (bar.parentElement === host && bar.nextElementSibling === shell) {
+        mounted = true;
+        alignBar();
+        return true;
+      }
+      host.insertBefore(bar, shell);
+      mounted = true;
+      alignBar();
+      return true;
+    } catch (e) {
+      scheduleMount();
+      return false;
+    }
+  }
+
+  function build() {
+    if (bar) return;
+    injectCss();
+    bar = document.createElement("div");
+    bar.id = BAR_ID;
+    track = document.createElement("div");
+    track.id = "pwlive-track";
+    bar.appendChild(track);
+  }
+
+  /** 造一行的骨架：圆点 + 中文单字 + 短句（可选行尾耗时） */
+  function makeRow(cls, kick, text, withStat) {
+    var el = document.createElement("div");
+    el.className = "pwlive-line " + cls;
+    var rule = document.createElement("i");
+    rule.className = "pwlive-rule";
+    var body = document.createElement("div");
+    body.className = "pwlive-body";
+    var k = document.createElement("span");
+    k.className = "pwlive-kick";
+    k.textContent = kick;
+    var t = document.createElement("span");
+    t.className = "pwlive-text";
+    t.textContent = forceEmoji(text, cls);
+    var view = document.createElement("span");
+    view.className = "pwlive-view";
+    view.appendChild(t);
+    body.appendChild(k);
+    body.appendChild(view);
+    el.appendChild(rule);
+    el.appendChild(body);
+    // 行尾不再放耗时/转圈（用户要求去掉），参数保留兼容
+    return el;
+  }
+
+  /** 没在忙就把条子收起来：输入框上方默认什么都不显示 */
+  function ensureIdle() {
+    if (bar) bar.classList.remove("on", "busy", "has-task");
+    if (track && !flowLines.length) track.innerHTML = "";
+  }
+
+  // 不再有待机行了，保留调用点兼容播报流程
+  function dropIdle() {}
+
+  function show() {
+    build();
+    if (!mount()) return; // 不在聊天页就不显示
+    bar.classList.add("on");
+    dropIdle();
+  }
+
+  var playingEl = null;
+
+  /** 留一整句：保住句尾标点和 emoji，emoji 放句子最后；放不下就补上标点 */
+  function short(text, cls) {
+    var s = String(text || "").replace(/\s+/g, " ").trim();
+    var m = s.match(/^[^。！？!?…]+[。！？!?…]+/);
+    var out = m ? m[0] : s;
+    var mobile = false, narrow = false;
+    try {
+      mobile = window.matchMedia("(max-width:640px)").matches;
+      narrow = window.matchMedia("(max-width:360px)").matches;
+    } catch (e) {}
+    // 不截字：长度交给 fitNoScroll —— 先缩字号，实在放不下才换行，话永远说完
+    out = out.replace(/[，,、；;：:\s]+$/, "");
+    if (!/[。！？!?]$/.test(out)) out += "。";
+    return out;
+  }
+
+
+  // 自检钩子：只在地址带 ?pwlive-test=1 时暴露，用于验证句子是否截到放得下
+  try {
+    if (location.search.indexOf("pwlive-test=1") !== -1) {
+      window.__pwliveTest = {
+        draw: function (t, s) { push(t, s); },
+        task: startTask,
+        end: finishTask,
+        retask: retask,
+        scroll: fitNoScroll,
+        bar: function () { show(); return bar; },
+      };
+    }
+  } catch (e) {}
+
+  // —— 任务行：贴顶常驻，跑着转圈，结果回来才变勾/变黄，并标上耗时 ——
+  var taskEl = null;
+  var taskTid = null;
+  var taskTimer = null;
+  var TASK_TIMEOUT = 90000;
+
+  function clearOldTasks() {
+    var olds = track.querySelectorAll(".pwlive-line.task");
+    for (var i = 0; i < olds.length; i++) {
+      if (olds[i] !== taskEl) olds[i].remove();
+    }
+  }
+
+  /** 按这一行实际能用的宽度把句子截到放得下，整句静止，不做横向滚动 */
+  function fitNoScroll(el) {
+    // 一句话就一行：先用满整行宽度，放不下就一级级缩字号，再不行才按标点断句补句号
+    var view = el && el.querySelector(".pwlive-view");
+    var txt = el && el.querySelector(".pwlive-text");
+    if (!view || !txt) return;
+    txt.style.transform = "";
+    txt.style.fontSize = "";
+    txt.style.whiteSpace = "";
+    if (el.__kk) {
+      try { el.__kk.cancel(); } catch (e) {}
+      el.__kk = null;
+    }
+    var vcs = window.getComputedStyle(view);
+    var avail = view.clientWidth - (parseFloat(vcs.paddingLeft) || 0) - (parseFloat(vcs.paddingRight) || 0);
+    if (avail <= 0 || txt.scrollWidth <= avail) return;
+    var base = el.__baseFont || (el.__baseFont = parseFloat(window.getComputedStyle(txt).fontSize) || 13);
+    var steps = [1, 0.96, 0.92, 0.88]; // 最小 0.88，再小就看不清了
+    for (var i = 1; i < steps.length; i++) {
+      txt.style.fontSize = (base * steps[i]).toFixed(2) + "px";
+      if (txt.scrollWidth <= avail) return;
+    }
+    // 缩到最小还放不下（极端长句）：允许换行，话要说完，不截字不加省略号
+    txt.style.whiteSpace = "normal";
+  }
+
+  // —— 流水账：每一步立刻成行，逐行往上堆；超出的最旧一行淡出；收尾整段收起 ——
+  // flowLines / endTimer 已在 boot 前初始化（见上）
+
+  function findFlow(tid) {
+    if (!tid) return null;
+    for (var i = flowLines.length - 1; i >= 0; i--) {
+      if (flowLines[i].tid === tid) return flowLines[i];
+    }
+    return null;
+  }
+
+  function rememberEnd(tid, done) {
+    if (!tid) return;
+    endedTasks[tid] = done;
+    endedOrder.push(tid);
+    // 上限兜底：改写没来的工具结果别无限堆着
+    while (endedOrder.length > 40) {
+      var old = endedOrder.shift();
+      delete endedTasks[old];
+    }
+  }
+
+  function trimFlow() {
+    while (flowLines.length > MAX_LINES) {
+      var old = flowLines.shift();
+      old.el.classList.add("out");
+      (function (el) { setTimeout(function () { el.remove(); }, 380); })(old.el);
+    }
+  }
+
+  /** 一批行逐条揭示：每条隔 REVEAL_GAP 出一行，别"唰"一下全冒出来 */
+  function pumpReveal() {
+    if (revealTimer || !revealQueue.length) return;
+    var item = revealQueue.shift();
+    push(item.text, item.summary);
+    // 结论排到最后才揭示，收起计时也跟着后移，免得结论插在没出完的思考句前面
+    if (item.summary) scheduleCollapse(SUMMARY_HOLD);
+    if (revealQueue.length) {
+      revealTimer = setTimeout(function () {
+        revealTimer = null;
+        pumpReveal();
+      }, REVEAL_GAP);
+    }
+  }
+
+  function enqueueLines(lines) {
+    (lines || []).forEach(function (l) { if (l) revealQueue.push({ text: l, summary: false }); });
+    pumpReveal();
+  }
+
+  function enqueueSummary(text) {
+    if (!text) return;
+    revealQueue.push({ text: text, summary: true });
+    pumpReveal();
+  }
+
+  /** 完成行只停留一小会儿就淡出，不一直挂在流水账里 */
+  function fadeRowLater(row, ms) {
+    if (!row) return;
+    if (row.fadeTimer) clearTimeout(row.fadeTimer);
+    row.fadeTimer = setTimeout(function () {
+      row.fadeTimer = null;
+      var i = flowLines.indexOf(row);
+      if (i < 0) return; // 已经被 trim / collapse / clear 收走了
+      flowLines.splice(i, 1);
+      row.el.classList.add("out");
+      (function (el) { setTimeout(function () { el.remove(); }, 380); })(row.el);
+    }, ms == null ? DONE_FADE_MS : ms);
+  }
+
+  /** 立刻落一行，不排队——这就是流水账的一格 */
+  function appendFlow(cls, text, tid) {
+    build();
+    if (!mount()) return null;
+    var el = makeRow(cls, "", text, false);
+    track.appendChild(el);
+    void el.offsetWidth;
+    el.classList.add("in");
+    fitNoScroll(el);
+    var row = { el: el, tid: tid || null };
+    flowLines.push(row);
+    trimFlow();
+    bar.classList.add("on", "busy");
+    return row;
+  }
+
+  /** 整段收起：待机不占位 */
+  function collapseFlow() {
+    if (endTimer) { clearTimeout(endTimer); endTimer = null; }
+    if (!flowLines.length) return;
+    var rows = flowLines.slice();
+    flowLines = [];
+    rows.forEach(function (r) {
+      if (r.fadeTimer) { clearTimeout(r.fadeTimer); r.fadeTimer = null; }
+      r.el.classList.add("out");
+      (function (el) { setTimeout(function () { el.remove(); }, 380); })(r.el);
+    });
+    setTimeout(function () {
+      bar && bar.classList.remove("on", "busy", "has-task");
+    }, 420);
+  }
+
+  function scheduleCollapse(ms) {
+    if (endTimer) clearTimeout(endTimer);
+    endTimer = setTimeout(collapseFlow, ms);
+  }
+
+  function clearFlow() {
+    if (endTimer) { clearTimeout(endTimer); endTimer = null; }
+    if (revealTimer) { clearTimeout(revealTimer); revealTimer = null; }
+    revealQueue = [];
+    flowLines.forEach(function (r) { if (r.fadeTimer) { clearTimeout(r.fadeTimer); r.fadeTimer = null; } });
+    flowLines = [];
+    endedTasks = {};
+    endedOrder = [];
+    if (bar && track) track.innerHTML = "";
+    taskEl = null;
+    taskTid = null;
+  }
+
+  function startTask(text, tid) {
+    var row = appendFlow("tool running", short(text, "tool"), tid);
+    if (!row) return;
+    taskEl = row.el;
+    taskTid = tid || null;
+    bar.classList.add("has-task");
+    if (taskTimer) clearTimeout(taskTimer);
+    var mine = taskTid;
+    // 兜底：结果丢了也不能永远转圈，但行留在流水账里，不单独消失
+    taskTimer = setTimeout(function () { finishTask(mine, true, null); }, TASK_TIMEOUT);
+  }
+
+  // 模型算出真正的意图到了：改写这一行的文字，行本身不动
+  function retask(tid, text) {
+    if (!text) return;
+    var row = findFlow(tid);
+    if (!row) {
+      // 之前没落行（空泛兜底被丢），现在模型改写有实质内容——补一行
+      var done = tid && endedTasks[tid];
+      row = appendFlow(done ? (done.ok ? "done" : "err") : "tool running", short(text, "tool"), tid);
+      if (!row) return;
+      if (done) {
+        // 工具早已结束，直接落成完成态，别挂个永远转圈的 running
+        row.tid = null;
+        delete endedTasks[tid];
+        fadeRowLater(row);
+      } else {
+        taskEl = row.el;
+        taskTid = tid || null;
+        bar.classList.add("has-task");
+        if (taskTimer) clearTimeout(taskTimer);
+        var mine = taskTid;
+        taskTimer = setTimeout(function () { finishTask(mine, true, null); }, TASK_TIMEOUT);
+      }
+      return;
+    }
+    row.el.querySelector(".pwlive-text").textContent = short(text, "tool");
+    fitNoScroll(row.el);
+  }
+
+  // 判档结果不再标在思考条上：输入框下方已有判档信息，行尾留给文字
+
+  function finishTask(tid, ok, ms) {
+    var row = findFlow(tid);
+    if (!row) {
+      // 这步之前没落行（没实质内容），但结果得记着：模型改写迟到时补行要用
+      rememberEnd(tid, { ok: ok, ms: ms });
+      return;
+    }
+    var el = row.el;
+    row.tid = null;
+    if (taskTimer) { clearTimeout(taskTimer); taskTimer = null; }
+    if (taskEl === el) { taskEl = null; taskTid = null; }
+    el.classList.remove("running", "tool");
+    el.classList.add(ok ? "done" : "err");
+    var t = el.querySelector(".pwlive-text");
+    t.textContent = forceEmoji(t.textContent, ok ? "done" : "err");
+    fitNoScroll(el);
+    bar.classList.remove("has-task");
+    fadeRowLater(row);
+  }
+
+  function push(text, isSummary) {
+    if (!text) return;
+    var row = appendFlow(isSummary ? "summary" : "think", short(text, isSummary ? "summary" : "think"), null);
+    // 思考句说过就慢慢退场，别一直堆着成一大段；结论行留到整段收起
+    if (row && !isSummary) fadeRowLater(row, THINK_FADE_MS);
+  }
+
+  function handle(payload) {
+    if (!payload || !payload.kind) return;
+    evCount++;
+    lastBeatAt = Date.now();
+    // 认不出自己是谁就一条都不显示，绝不改认别人的
+    if (!currentSid) { sidFromUrl(); if (!currentSid) return; }
+    var sid = String(payload.sid || "");
+    if (!sid) return;
+    if (sid !== currentSid) {
+      // 只信地址栏：地址栏换了会话就重连带新号；绝不跟着事件里的号改认。
+      if (Date.now() - lastRebindCheck > 2000) {
+        lastRebindCheck = Date.now();
+        var mu = String(location.search || "").match(/[?&]session=([^&#]+)/);
+        var mid = mu ? decodeURIComponent(mu[1]) : "";
+        if (mid && SID_RE.test(mid) && mid !== currentSid) setSid(mid, true, "url");
+      }
+      return; // 不是本会话的事件一律丢掉
+    }
+    switch (payload.kind) {
+      case "hello":
+        if (payload.enabled === false) {
+          disabled = true;
+          dropIdle();
+          bar && bar.classList.remove("on", "busy", "has-task");
+        }
+        break;
+      case "start":
+        clearFlow(); // 新一轮，从头起一条线
+        show();
+        bar && bar.classList.add("busy");
+        break;
+      case "lines":
+        enqueueLines(payload.lines);
+        break;
+      case "tool":
+        startTask(payload.text, payload.tid);
+        break;
+      case "tool-intent":
+        retask(payload.tid, payload.text);
+        break;
+      case "tool-end":
+        finishTask(payload.tid, payload.ok !== false, payload.ms);
+        break;
+      case "summary":
+        enqueueSummary(payload.text); // 排到最后揭示，结论停一会儿整段收起
+        break;
+      case "effort":
+        break; // 判档结果不标注在思考条上
+      case "end":
+        // 正文都已经给出来了，排队里没吐完的思考句全丢，别再往外冒
+        if (revealTimer) { clearTimeout(revealTimer); revealTimer = null; }
+        revealQueue = revealQueue.filter(function (it) { return it && it.summary; });
+        // 已经显示的：结论留着，思考/工具/完成行快速淡出，条子只等结论
+        flowLines.slice().forEach(function (r) {
+          var isSummary = r.el && r.el.classList && r.el.classList.contains("summary");
+          if (!isSummary) fadeRowLater(r, 450);
+        });
+        if (taskTimer) { clearTimeout(taskTimer); taskTimer = null; }
+        taskEl = null;
+        taskTid = null;
+        bar && bar.classList.remove("has-task");
+        if (revealQueue.length) pumpReveal();
+        // 结论异步补发，来了会重置收起计时；万一没来也不能一直挂着
+        scheduleCollapse(SUMMARY_HOLD + 4000);
+        break;
+      case "off":
+        disabled = true;
+        clearFlow();
+        dropIdle();
+        if (taskTimer) { clearTimeout(taskTimer); taskTimer = null; }
+        bar && bar.classList.remove("on", "busy", "has-task");
+        break;
+    }
+  }
+
+  function connect(url) {
+    var es;
+    try {
+      es = new EventSource(url);
+    } catch (e) {
+      return null;
+    }
+    es.onopen = function () {
+      esState = "open";
+      lastBeatAt = Date.now();
+    };
+    es.onmessage = function (ev) {
+      try {
+        handle(JSON.parse(ev.data));
+      } catch (e) {}
+    };
+    return es;
+  }
+
+  // 输入框可能被 React 重建，切会话或发完消息后重新挂一次
+  document.addEventListener(
+    "click",
+    function () {
+      setTimeout(function () {
+        if (bar && bar.classList.contains("on")) mount();
+      }, 60);
+    },
+    true,
+  );
+
+  // 先认出自己是哪个会话，再连；认不出就不显示（宁可不显示也不串别人的）
+  var es = null;
+  var retryTimer = null;
+  var lastBeatAt = Date.now();
+  var q = function () {
+    return "?sid=" + encodeURIComponent(currentSid || "");
+  };
+  // 只连同源反代。以前失败会回落到 127.0.0.1:18999，那只在本机浏览器里成立，
+  // 手机上等于连自己的 127.0.0.1，连不上而且再也不会恢复。
+  function scheduleRetry(ms) {
+    if (retryTimer) return;
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      if (!currentSid) return;
+      startConnect();
+    }, ms);
+  }
+  function startConnect() {
+    if (es) {
+      try {
+        es.close();
+      } catch (e) {}
+      es = null;
+    }
+    ping("connect");
+    lastBeatAt = Date.now();
+    es = connect("/__live/live" + q());
+    if (!es) {
+      scheduleRetry(5000);
+      return;
+    }
+    es.onerror = function () {
+      var dead = !es || es.readyState === 2;
+      if (dead) {
+        try {
+          es.close();
+        } catch (e) {}
+        es = null;
+        scheduleRetry(4000);
+      } else {
+        // 还在重连状态，但万一浏览器自己停了，兜一下
+        scheduleRetry(9000);
+      }
+    };
+  }
+  // 手机切走再切回来、PWA 从后台恢复时，SSE 可能早断了但页面看不出来：
+  // 恢复可见的那一刻自己检查一次，断了立刻重连
+  document.addEventListener("visibilitychange", function () {
+    try {
+      if (document.visibilityState !== "visible") return;
+      if (!currentSid) {
+        sidFromUrl();
+        return;
+      }
+      var dead = !es || es.readyState === 2;
+      if (dead || Date.now() - lastBeatAt > 30000) startConnect();
+    } catch (e) {}
+  });
+  // 每分钟报一次心跳，后台 /health 里能看出每个页面还连着没连、条子挂上没挂上
+  setInterval(function () {
+    try {
+      if (document.visibilityState === "visible") ping("hb");
+    } catch (e) {}
+  }, 60000);
+  // 看门狗：心跳断了（代理超时、网关重启）就自己重连，不用人手动刷新
+  setInterval(function () {
+    try {
+      if (document.visibilityState === "hidden") return;
+      if (!currentSid) return;
+      if (Date.now() - lastBeatAt < 60000) return;
+      startConnect();
+    } catch (e) {}
+  }, 20000);
+  (function waitSid(n) {
+    detectSid();
+    if (currentSid) {
+      startConnect();
+      return;
+    }
+    // 前 15 秒快试，之后慢试但不停：页面初始渲染慢一点也不能就此放弃
+    setTimeout(function () {
+      waitSid(n + 1);
+    }, n > 60 ? 2000 : 250);
+  })(0);
+  // 上下文管理工具（ACP）的消息编号标注本该隐藏，渲染坏了会露出残片，
+  // 例如：text" time="2026-11-05 17:19:29">m01289 —— 从显示层清掉
+  (function cleanAcpResidue() {
+    var RE = /[a-z]{0,8}"?\s*time="\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}"\s*>\s*m\d{5}/g;
+    var TAG = /<\/?acp\b[^>]*>/g;
+    function walk(node) {
+      if (node.nodeType === 3) {
+        var t = node.nodeValue;
+        if (t && t.indexOf("m") !== -1) {
+          var n = t.replace(RE, "").replace(TAG, "");
+          if (n !== t) node.nodeValue = n;
+        }
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      var tag = node.tagName;
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "PRE" || tag === "CODE") return;
+      for (var i = 0; i < node.childNodes.length; i++) walk(node.childNodes[i]);
+    }
+    function run() {
+      try {
+        walk(document.body);
+      } catch (e) {}
+    }
+    try {
+      new MutationObserver(run).observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+      run();
+    } catch (e) {}
+  })();
+})();
+</script></head><body translate="no" class="notranslate"><div hidden=""><!--$--><!--/$--></div><!--$!--><template data-dgst=""></template><!--/$--><!--$--><!--/$--><script src="/_next/static/chunks/webpack-beb9a650139c99e4.js" id="_R_" async=""></script><script>(self.__next_f=self.__next_f||[]).push([0])</script><script>self.__next_f.push([1,"1:\"$Sreact.fragment\"\n2:I[57121,[],\"\"]\n3:I[74581,[],\"\"]\n4:\"static/chunks/app/layout-265da432a094b174.js\"\n5:I[57788,[\"7177\",\"$4\"],\"PwaRegistration\"]\n7:\"$Sreact.suspense\"\n8:\"static/chunks/d3ac728e-412e32a8ba3384f7.js\"\n9:\"static/chunks/5772-074938527639079a.js\"\na:\"static/chunks/9316-524f9607f2fd75b6.js\"\nb:\"static/chunks/356-1dba04d6a95e117f.js\"\nc:\"static/chunks/app/page-777e726a1a27302a.js\"\nd:I[70356,[\"7330\",\"$8\",\"5772\",\"$9\",\"9316\",\"$a\",\"356\",\"$b\",\"8974\",\"$c\"],\"I18nProvider\"]\ne:I[34184,[\"7330\",\"$8\",\"5772\",\"$9\",\"9316\",\"$a\",\"356\",\"$b\",\"8974\",\"$c\"],\"AppShell\",1]\nf:I[90484,[],\"OutletBoundary\"]\n11:\"ViewportBoundary\"\n12:I[90484,[],\"$11\"]\n14:\"MetadataBoundary\"\n15:I[90484,[],\"$14\"]\n17:I[27123,[],\"default\",1]\n:HL[\"/_next/static/media/7deddc85b7ffd1dc-s.p.woff2\",\"font\",{\"crossOrigin\":\"\",\"type\":\"font/woff2\"}]\n:HL[\"/_next/static/media/ec14413c594b3356-s.p.woff2\",\"font\",{\"crossOrigin\":\"\",\"type\":\"font/woff2\"}]\n:HL[\"/_next/static/css/9bcd6051db4f8890.css\",\"style\"]\n:HL[\"/_next/static/css/5511e314370f37cb.css\",\"style\"]\n:HL[\"/_next/static/css/21a43f2d5c6bd341.css\",\"style\"]\n:HL[\"/_next/static/css/d223f9aec52c97c7.css\",\"style\"]\n:HL[\"/_next/static/css/1fd11ea3f046329a.css\",\"style\"]\n6:[[\"children\",{\"s\":\"__PAGE__\",\"h\":512,\"d\":{\"r\":[\"$\",\"$1\",\"c\",{\"children\":[[\"$\",\"$7\",null,{\"children\":[\"$\",\"$Ld\",null,{\"children\":[\"$\",\"$Le\",null,{}]}]}],[[\"$\",\"link\",\"0\",{\"rel\":\"stylesheet\",\"href\":\"/_next/static/css/1fd11ea3f046329a.css\",\"precedence\":\"next\",\"crossOrigin\":\"$undefined\",\"nonce\":\"$undefined\"}]],[\"$\",\"$Lf\",null,{\"children\":[\"$\",\"$7\",null,{\"name\":\"Next.MetadataOutlet\",\"children\":\"$@10\"}]}]]}],\"p\":false,\"v\":null}}]]\n"])</script><script>self.__next_f.push([1,"0:{\"P\":null,\"c\":[\"\",\"\"],\"q\":\"\",\"i\":false,\"t\":{\"t\":{\"s\":\"\",\"h\":528,\"d\":{\"r\":[\"$\",\"$1\",\"c\",{\"children\":[[[\"$\",\"link\",\"0\",{\"rel\":\"stylesheet\",\"href\":\"/_next/static/css/9bcd6051db4f8890.css\",\"precedence\":\"next\",\"crossOrigin\":\"$undefined\",\"nonce\":\"$undefined\"}],[\"$\",\"link\",\"1\",{\"rel\":\"stylesheet\",\"href\":\"/_next/static/css/5511e314370f37cb.css\",\"precedence\":\"next\",\"crossOrigin\":\"$undefined\",\"nonce\":\"$undefined\"}],[\"$\",\"link\",\"2\",{\"rel\":\"stylesheet\",\"href\":\"/_next/static/css/21a43f2d5c6bd341.css\",\"precedence\":\"next\",\"crossOrigin\":\"$undefined\",\"nonce\":\"$undefined\"}],[\"$\",\"link\",\"3\",{\"rel\":\"stylesheet\",\"href\":\"/_next/static/css/d223f9aec52c97c7.css\",\"precedence\":\"next\",\"crossOrigin\":\"$undefined\",\"nonce\":\"$undefined\"}]],[\"$\",\"html\",null,{\"lang\":\"en\",\"translate\":\"no\",\"className\":\"__variable_9e44ca notranslate\",\"suppressHydrationWarning\":true,\"children\":[[\"$\",\"head\",null,{\"children\":[[\"$\",\"link\",null,{\"rel\":\"manifest\",\"href\":\"/manifest.webmanifest\",\"crossOrigin\":\"use-credentials\"}],[\"$\",\"meta\",null,{\"name\":\"google\",\"content\":\"notranslate\"}],[\"$\",\"script\",null,{\"dangerouslySetInnerHTML\":{\"__html\":\"(function(){var t=\\\"auto\\\";try{var s=localStorage.getItem(\\\"pi-theme\\\");if([\\\"auto\\\",\\\"light\\\",\\\"mist\\\",\\\"lilac\\\",\\\"sand\\\",\\\"rose\\\",\\\"dark\\\",\\\"pine\\\",\\\"dusk\\\",\\\"ember\\\",\\\"slate\\\",\\\"contrast-light\\\",\\\"contrast-dark\\\",\\\"zenburn\\\"].includes(s))t=s}catch(e){}if(t===\\\"auto\\\")t=window.matchMedia(\\\"(prefers-color-scheme: dark)\\\").matches?\\\"dark\\\":\\\"light\\\";var r=document.documentElement;r.dataset.theme=t;r.classList.toggle(\\\"dark\\\",[\\\"dark\\\",\\\"pine\\\",\\\"dusk\\\",\\\"ember\\\",\\\"slate\\\",\\\"contrast-dark\\\",\\\"zenburn\\\"].includes(t))})();\"}}]]}],[\"$\",\"body\",null,{\"translate\":\"no\",\"className\":\"notranslate\",\"suppressHydrationWarning\":true,\"children\":[[\"$\",\"$L2\",null,{\"parallelRouterKey\":\"children\",\"error\":\"$undefined\",\"errorStyles\":\"$undefined\",\"errorScripts\":\"$undefined\",\"template\":[\"$\",\"$L3\",null,{}],\"templateStyles\":\"$undefined\",\"templateScripts\":\"$undefined\",\"notFound\":[[[\"$\",\"title\",null,{\"children\":\"404: This page could not be found.\"}],[\"$\",\"div\",null,{\"style\":{\"fontFamily\":\"system-ui,\\\"Segoe UI\\\",Roboto,Helvetica,Arial,sans-serif,\\\"Apple Color Emoji\\\",\\\"Segoe UI Emoji\\\"\",\"height\":\"100vh\",\"textAlign\":\"center\",\"display\":\"flex\",\"flexDirection\":\"column\",\"alignItems\":\"center\",\"justifyContent\":\"center\"},\"children\":[\"$\",\"div\",null,{\"children\":[[\"$\",\"style\",null,{\"dangerouslySetInnerHTML\":{\"__html\":\"body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}\"}}],[\"$\",\"h1\",null,{\"className\":\"next-error-h1\",\"style\":{\"display\":\"inline-block\",\"margin\":\"0 20px 0 0\",\"padding\":\"0 23px 0 0\",\"fontSize\":24,\"fontWeight\":500,\"verticalAlign\":\"top\",\"lineHeight\":\"49px\"},\"children\":404}],[\"$\",\"div\",null,{\"style\":{\"display\":\"inline-block\"},\"children\":[\"$\",\"h2\",null,{\"style\":{\"fontSize\":14,\"fontWeight\":400,\"lineHeight\":\"49px\",\"margin\":0},\"children\":\"This page could not be found.\"}]}]]}]}]],[]],\"forbidden\":\"$undefined\",\"unauthorized\":\"$undefined\"}],[\"$\",\"$L5\",null,{}]]}]]}]]}],\"p\":false,\"v\":null},\"c\":\"$Q6\"},\"h\":{\"r\":[\"$\",\"$1\",\"h\",{\"children\":[null,[\"$\",\"$L12\",null,{\"children\":\"$L13\"}],[\"$\",\"$L15\",null,{\"children\":[[\"$\",\"div\",null,{\"hidden\":true,\"children\":[\"$\",\"$7\",null,{\"name\":\"Next.Metadata\",\"children\":\"$L16\"}]}],null]}],[\"$\",\"meta\",null,{\"name\":\"next-size-adjust\",\"content\":\"\"}]]}],\"p\":false,\"v\":null}},\"m\":\"$undefined\",\"G\":[\"$17\",[]],\"S\":true,\"r\":\"$undefined\",\"s\":\"$undefined\",\"a\":\"$undefined\",\"p\":\"$undefined\",\"d\":\"$undefined\",\"b\":\"mxFAgv7R3aYT7RKmufFRO\"}\n"])</script><script>self.__next_f.push([1,"13:[[\"$\",\"meta\",\"0\",{\"charSet\":\"utf-8\"}],[\"$\",\"meta\",\"1\",{\"name\":\"viewport\",\"content\":\"width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content\"}],[\"$\",\"meta\",\"2\",{\"name\":\"theme-color\",\"content\":\"#ffffff\",\"media\":\"(prefers-color-scheme: light)\"}],[\"$\",\"meta\",\"3\",{\"name\":\"theme-color\",\"content\":\"#1a1a1a\",\"media\":\"(prefers-color-scheme: dark)\"}]]\n"])</script><script>self.__next_f.push([1,"18:I[86869,[],\"IconMark\"]\n10:null\n16:[[\"$\",\"title\",\"0\",{\"children\":\"Pi Web\"}],[\"$\",\"meta\",\"1\",{\"name\":\"description\",\"content\":\"Pi Web interface for the pi coding agent\"}],[\"$\",\"meta\",\"2\",{\"name\":\"application-name\",\"content\":\"Pi Web\"}],[\"$\",\"meta\",\"3\",{\"name\":\"format-detection\",\"content\":\"telephone=no\"}],[\"$\",\"meta\",\"4\",{\"name\":\"mobile-web-app-capable\",\"content\":\"yes\"}],[\"$\",\"meta\",\"5\",{\"name\":\"apple-mobile-web-app-title\",\"content\":\"Pi Web\"}],[\"$\",\"meta\",\"6\",{\"name\":\"apple-mobile-web-app-status-bar-style\",\"content\":\"black-translucent\"}],[\"$\",\"link\",\"7\",{\"rel\":\"icon\",\"href\":\"/favicon.ico?c16c14206ecd3374\",\"type\":\"image/x-icon\",\"sizes\":\"512x512\"}],[\"$\",\"link\",\"8\",{\"rel\":\"icon\",\"href\":\"/icons/icon-192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"}],[\"$\",\"link\",\"9\",{\"rel\":\"apple-touch-icon\",\"href\":\"/icons/apple-touch-icon.png\",\"sizes\":\"180x180\",\"type\":\"image/png\"}],[\"$\",\"$L18\",\"10\",{}]]\n"])</script></body></html>

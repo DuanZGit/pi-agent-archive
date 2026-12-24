@@ -1,0 +1,20 @@
+--- /home/duanz/.pi/agent/npm/node_modules/pidusage/lib/procfile.js.bak-fdleak-20261209-150311	2026-09-17 17:06:01.860612937 +0800
++++ /home/duanz/.pi/agent/npm/node_modules/pidusage/lib/procfile.js	2026-12-09 18:35:04.515431314 +0800
+@@ -51,6 +51,7 @@
+     again = true
+     hst = {}
+   }
++  const fdIsFresh = hst.fd === undefined
+ 
+   // Arguments to path.join must be strings
+   open(path.join('/proc', '' + pid, 'stat'), hst, function (err, fd) {
+@@ -67,6 +68,9 @@
+ 
+     readUntilEnd(fd, function (err, buffer) {
+       if (err) {
++        if (fdIsFresh) {
++          fs.close(fd, noop)
++        }
+         return done(err)
+       }
+ 
